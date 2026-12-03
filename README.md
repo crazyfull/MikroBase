@@ -13,8 +13,8 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 | Step | Content | State |
 |---|---|---|
 | 0 | Project skeleton, static build (SQLite + libpq + BoringSSL), tests | done |
-| 1 | Database Abstraction Layer (SQLite / PostgreSQL), worker pool + queue | next |
-| 2 | Schema and repositories (owners, users, routers, profiles, ...) | |
+| 1 | Database Abstraction Layer (SQLite / PostgreSQL), worker pool + queue | done |
+| 2 | Schema and repositories (owners, users, routers, profiles, ...) | next |
 | 3 | RADIUS: Auth, Accounting, CoA / Disconnect, session cache | |
 | 4 | Web API on RizWEB and the panel UI | |
 
@@ -40,6 +40,17 @@ Options: `-DMIKROBASE_STATIC=OFF` (dynamic executable), `-DMIKROBASE_ENABLE_TLS=
 * glibc warns about `getaddrinfo` and `getpwuid_r` in static executables (and about `dlopen` when the system SQLite is used instead of `libs/sqlite`). Use an IP address (or a Unix socket)
   for PostgreSQL instead of a host name; MikroBase's own network code uses netRector's resolver.
 * libpq is built without SSL: the PostgreSQL connection is not encrypted (use localhost, a Unix socket or a trusted network / tunnel).
+
+## Database layer (`src/Database`)
+
+`Database` is the only class the rest of MikroBase uses. SQL is written once with `?` placeholders; the connection
+class of the chosen `DatabaseType` (SQLite or PostgreSQL) adapts it. Every statement is queued and executed by an
+always-ready worker, and the result goes to a callback.
+
+* SQLite: WAL mode, 1 writer worker + several reader workers (`query_only`), prepared statements cached per connection.
+* PostgreSQL: a pool of workers, automatic reconnect.
+* `ExecuteAsync` / `ExecuteTransactionAsync` (callback on a worker thread) and the blocking `Execute` for startup code.
+* Tests: `ctest` runs the SQLite tests; set `MIKROBASE_TEST_PG="host=127.0.0.1 port=5432 dbname=postgres user=postgres"` to run the same tests on PostgreSQL.
 
 ## Code conventions
 

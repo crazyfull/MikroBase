@@ -8,3 +8,10 @@ add_test(NAME StaticLinkTest COMMAND StaticLinkTest)
 # The release binary must really be static: ldd has to refuse it
 add_test(NAME ExecutableIsStatic
     COMMAND sh -c "! ldd $<TARGET_FILE:MikroBase> >/dev/null 2>&1")
+
+add_executable(DatabaseTest DatabaseTest.cpp)
+target_link_libraries(DatabaseTest PRIVATE MikroBaseCore)
+if(MIKROBASE_STATIC)
+    target_link_options(DatabaseTest PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+add_test(NAME DatabaseTest COMMAND DatabaseTest)
