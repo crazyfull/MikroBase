@@ -1,0 +1,9 @@
+[submodule "third_party/netRector"]
+	path = third_party/netRector
+	url = https://github.com/crazyfull/netRector
+[submodule "third_party/RizWEB"]
+	path = third_party/RizWEB
+	url = https://github.com/crazyfull/RizWEB
+[submodule "third_party/libEZRadius"]
+	path = third_party/libEZRadius
+	url = https://github.com/crazyfull/libEZRadius

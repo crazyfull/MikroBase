@@ -1,0 +1,9 @@
+build/
+build-*/
+build-deps/
+libs/
+*.db
+*.db-wal
+*.db-shm
+.vscode/
+.idea/

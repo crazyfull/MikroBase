@@ -1,0 +1,126 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(MikroBase
+    VERSION 0.1.0
+    DESCRIPTION "High-performance multi-owner RADIUS server for MikroTik routers"
+    LANGUAGES C CXX
+)
+
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "MikroBase supports Linux only (netRector uses epoll)")
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# help
+#   git submodule update --init --depth 1
+#   scripts/BuildBoringSsl.sh                            (once: static BoringSSL into libs/boringssl)
+#   scripts/BuildPostgresClient.sh                       (once: static libpq into libs/postgres)
+#   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build -j"$(nproc)"
+#   ctest --test-dir build --output-on-failure
+option(MIKROBASE_STATIC "Link the MikroBase executable fully static (portable binary)" ON)
+option(MIKROBASE_BUILD_TESTS "Build the tests" ON)
+option(MIKROBASE_ENABLE_TLS "HTTPS panel and RADIUS crypto (MS-CHAP, MPPE, EAP) through BoringSSL" ON)
+set(MIKROBASE_BORINGSSL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/boringssl" CACHE PATH
+    "Prefix of the static BoringSSL (include/ and lib/), built by scripts/BuildBoringSsl.sh")
+set(MIKROBASE_POSTGRES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/postgres" CACHE PATH
+    "Prefix of the static libpq (include/ and lib/), built by scripts/BuildPostgresClient.sh")
+
+# ---------------------------------------------------------------------------
+# Third party libraries (git submodules, all linked statically)
+# ---------------------------------------------------------------------------
+foreach(_dep netRector RizWEB libEZRadius)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/${_dep}/CMakeLists.txt")
+        message(FATAL_ERROR "third_party/${_dep} is empty: run  git submodule update --init --depth 1")
+    endif()
+endforeach()
+
+if(MIKROBASE_ENABLE_TLS)
+    if(NOT EXISTS "${MIKROBASE_BORINGSSL_DIR}/lib/libssl.a")
+        message(FATAL_ERROR "static BoringSSL not found in ${MIKROBASE_BORINGSSL_DIR}: run scripts/BuildBoringSsl.sh (or -DMIKROBASE_ENABLE_TLS=OFF)")
+    endif()
+    set(BORINGSSL_DIR "${MIKROBASE_BORINGSSL_DIR}" CACHE PATH "" FORCE)
+    set(RIZWEB_BORINGSSL_DIR "${MIKROBASE_BORINGSSL_DIR}" CACHE PATH "" FORCE)
+endif()
+
+set(NETRECTOR_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+set(NETRECTOR_ENABLE_TLS ${MIKROBASE_ENABLE_TLS} CACHE BOOL "" FORCE)
+add_subdirectory(third_party/netRector EXCLUDE_FROM_ALL)
+
+set(EZRADIUS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(EZRADIUS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(EZRADIUS_ENABLE_CRYPTO ${MIKROBASE_ENABLE_TLS} CACHE BOOL "" FORCE)
+add_subdirectory(third_party/libEZRadius EXCLUDE_FROM_ALL)
+
+set(RIZWEB_BUILD_APP OFF CACHE BOOL "" FORCE)
+set(RIZWEB_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(RIZWEB_ENABLE_TLS ${MIKROBASE_ENABLE_TLS} CACHE BOOL "" FORCE)
+add_subdirectory(third_party/RizWEB EXCLUDE_FROM_ALL)
+
+# ---------------------------------------------------------------------------
+# Database drivers, static only: SQLite (libsqlite3.a) and PostgreSQL (libpq.a)
+# ---------------------------------------------------------------------------
+set(_saved_suffixes ${CMAKE_FIND_LIBRARY_SUFFIXES})
+set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
+
+find_library(MIKROBASE_SQLITE_LIB NAMES sqlite3)
+find_path(MIKROBASE_SQLITE_INCLUDE NAMES sqlite3.h)
+if(NOT MIKROBASE_SQLITE_LIB OR NOT MIKROBASE_SQLITE_INCLUDE)
+    message(FATAL_ERROR "static SQLite not found (libsqlite3.a + sqlite3.h): install libsqlite3-dev")
+endif()
+
+find_library(MIKROBASE_PQ_LIB NAMES pq PATHS "${MIKROBASE_POSTGRES_DIR}/lib" NO_DEFAULT_PATH)
+find_library(MIKROBASE_PGCOMMON_LIB NAMES pgcommon_shlib PATHS "${MIKROBASE_POSTGRES_DIR}/lib" NO_DEFAULT_PATH)
+find_library(MIKROBASE_PGPORT_LIB NAMES pgport_shlib PATHS "${MIKROBASE_POSTGRES_DIR}/lib" NO_DEFAULT_PATH)
+if(NOT MIKROBASE_PQ_LIB OR NOT MIKROBASE_PGCOMMON_LIB OR NOT MIKROBASE_PGPORT_LIB
+        OR NOT EXISTS "${MIKROBASE_POSTGRES_DIR}/include/libpq-fe.h")
+    message(FATAL_ERROR "static libpq not found in ${MIKROBASE_POSTGRES_DIR}: run scripts/BuildPostgresClient.sh")
+endif()
+
+set(CMAKE_FIND_LIBRARY_SUFFIXES ${_saved_suffixes})
+
+add_library(MikroBaseDrivers INTERFACE)
+target_include_directories(MikroBaseDrivers SYSTEM INTERFACE
+    "${MIKROBASE_SQLITE_INCLUDE}"
+    "${MIKROBASE_POSTGRES_DIR}/include")
+# libpq needs the _shlib variants of libpgcommon and libpgport after it on the link line
+target_link_libraries(MikroBaseDrivers INTERFACE
+    "${MIKROBASE_PQ_LIB}" "${MIKROBASE_PGCOMMON_LIB}" "${MIKROBASE_PGPORT_LIB}"
+    "${MIKROBASE_SQLITE_LIB}" ${CMAKE_DL_LIBS} m)
+
+# ---------------------------------------------------------------------------
+# MikroBase core library and executable
+# ---------------------------------------------------------------------------
+file(GLOB_RECURSE MIKROBASE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+list(FILTER MIKROBASE_SOURCES EXCLUDE REGEX "/src/main\\.cpp$")
+
+add_library(MikroBaseCore STATIC ${MIKROBASE_SOURCES})
+target_include_directories(MikroBaseCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(MikroBaseCore PUBLIC MikroBaseDrivers EZRadius RizWEB netRector)
+target_compile_options(MikroBaseCore PRIVATE -Wall -Wextra)
+
+add_executable(MikroBase src/main.cpp)
+target_link_libraries(MikroBase PRIVATE MikroBaseCore)
+set_target_properties(MikroBase PROPERTIES OUTPUT_NAME mikrobase)
+if(MIKROBASE_STATIC)
+    target_link_options(MikroBase PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+if(MIKROBASE_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+install(TARGETS MikroBase RUNTIME DESTINATION bin)
