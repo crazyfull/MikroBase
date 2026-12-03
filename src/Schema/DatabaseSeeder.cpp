@@ -38,6 +38,9 @@ bool DatabaseSeeder::Seed(std::string &error)
         {SettingKeys::AcctPort, "1813"},
         {SettingKeys::CoaPort, "3799"},
         {SettingKeys::WebPort, "8080"},
+        {SettingKeys::UserPort, "8081"},
+        {SettingKeys::InterimSeconds, "60"},
+        {SettingKeys::SessionKeepDays, "90"},
     };
     for (const auto &setting : defaults) {
         DatabaseResult stored = m_database.Execute(DatabaseStatement(

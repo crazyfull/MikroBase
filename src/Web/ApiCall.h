@@ -1,0 +1,61 @@
+#ifndef MIKROBASE_APICALL_H
+#define MIKROBASE_APICALL_H
+
+#include <atomic>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "Json/JsonValue.h"
+#include "WebSession.h"
+#include "clsWEBMaster.h"
+
+namespace mikrobase {
+
+// One API request as the controllers see it: the parsed JSON body, the URL parameters, the session of the caller,
+// and the way to answer. The answer may be given later from any thread (a database callback); only the first
+// answer counts. The reply is always {"ok":true,"data":...} or {"ok":false,"error":"..."}.
+class ApiCall
+{
+public:
+    ApiCall(std::shared_ptr<rizweb::AsyncResponse> async, std::string cookieName, bool secureCookie);
+
+    // ---- the request
+    std::string clientIp;
+    std::string token;                          // cookie value of the caller ("" = none)
+    std::optional<WebSession> session;
+    JsonValue body;                             // null when the request had no body
+    std::map<std::string, std::string> params;  // ":id" parts of the path
+    std::map<std::string, std::string> query;   // ?a=b
+
+    std::string Param(const std::string &name) const;
+    std::string Query(const std::string &name) const;
+    int64_t QueryInt(const std::string &name, int64_t fallback) const;
+    // The ":name" path parameter as a number; false when it is missing or not a whole number.
+    bool ParamInt(const std::string &name, int64_t &value) const;
+
+    // ---- the answer
+    void Ok(JsonValue data = JsonValue(), int status = 200);
+    void Fail(int status, const std::string &message);
+
+    // The session cookie the answer sets (maxAgeSeconds 0 with an empty value removes it).
+    void SetSessionCookie(const std::string &value, int maxAgeSeconds);
+
+    bool Answered() const { return m_answered.load(); }
+
+private:
+    void Send(int status, const std::string &json);
+
+    std::shared_ptr<rizweb::AsyncResponse> m_async;
+    std::string m_cookieName;
+    bool m_secureCookie;
+    std::atomic<bool> m_answered{false};
+    bool m_setCookie = false;
+    std::string m_cookieValue;
+    int m_cookieMaxAge = 0;
+};
+
+} // namespace mikrobase
+
+#endif // MIKROBASE_APICALL_H

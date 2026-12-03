@@ -56,6 +56,28 @@ void UserProfileRepository::Assign(int64_t ownerId, int64_t userId, int64_t prof
         });
 }
 
+void UserProfileRepository::ListDetailedByUser(int64_t userId, RepositoryCallback<std::vector<UserProfileDetail>> callback)
+{
+    QueryRows<UserProfileDetail>(
+        DatabaseStatement("SELECT up.id, up.user_id, up.profile_id, up.status, up.assigned_at, up.started_at, up.expires_at, "
+                          "up.download_remaining, up.upload_remaining, p.name, p.name_for_users, p.validity_seconds, "
+                          "p.download_limit, p.upload_limit, p.rate_limit "
+                          "FROM user_profiles up JOIN profiles p ON p.id = up.profile_id WHERE up.user_id = ? ORDER BY up.id DESC",
+                          {userId}),
+        [](const DatabaseResult &result, size_t row) {
+            UserProfileDetail detail;
+            detail.userProfile = MapUserProfile(result, row);
+            detail.profileName = result.At(row, "name").AsString();
+            detail.nameForUsers = result.At(row, "name_for_users").AsString();
+            detail.validitySeconds = result.At(row, "validity_seconds").AsInt64();
+            detail.downloadLimit = result.At(row, "download_limit").AsInt64();
+            detail.uploadLimit = result.At(row, "upload_limit").AsInt64();
+            detail.rateLimit = result.At(row, "rate_limit").AsString();
+            return detail;
+        },
+        std::move(callback));
+}
+
 void UserProfileRepository::ListByUser(int64_t userId, RepositoryCallback<std::vector<UserProfile>> callback)
 {
     QueryRows<UserProfile>(DatabaseStatement(std::string("SELECT ") + UserProfileColumns +

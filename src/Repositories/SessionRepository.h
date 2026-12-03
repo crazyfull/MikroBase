@@ -1,6 +1,7 @@
 #ifndef MIKROBASE_SESSIONREPOSITORY_H
 #define MIKROBASE_SESSIONREPOSITORY_H
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,13 @@ public:
 
     // Newest sessions of one user, for the panel.
     void ListByUser(int64_t ownerId, int64_t userId, int64_t limit, RepositoryCallback<std::vector<SessionRecord>> callback);
+
+    // The owner's sessions that are online now / the newest sessions (online or ended), for the panel.
+    void ListActiveByOwner(int64_t ownerId, int64_t limit, int64_t offset, RepositoryCallback<std::vector<SessionRecord>> callback);
+    void CountActiveByOwner(int64_t ownerId, RepositoryCallback<int64_t> callback);
+    void ListRecentByOwner(int64_t ownerId, int64_t limit, int64_t offset, RepositoryCallback<std::vector<SessionRecord>> callback);
+    // One session of the owner by row id (nothing when it is somebody else's).
+    void FindById(int64_t ownerId, int64_t id, RepositoryCallback<std::optional<SessionRecord>> callback);
 
     // Housekeeping: deletes ended sessions older than the time. Value: how many.
     void DeleteEndedBefore(int64_t endedBefore, RepositoryCallback<int64_t> callback);

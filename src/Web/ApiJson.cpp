@@ -1,0 +1,104 @@
+#include "ApiJson.h"
+
+namespace mikrobase {
+
+JsonValue ApiJson::FromOwner(const Owner &owner)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", owner.id);
+    json.Set("username", owner.username);
+    json.Set("name", owner.name);
+    json.Set("enable", owner.enable);
+    json.Set("isMain", owner.isMain);
+    json.Set("defaultPassword", owner.defaultPassword);
+    json.Set("createdAt", owner.createdAt);
+    return json;
+}
+
+JsonValue ApiJson::FromUser(const User &user)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", user.id);
+    json.Set("username", user.username);
+    json.Set("password", user.password);
+    json.Set("sharedUsers", user.sharedUsers);
+    json.Set("enable", user.enable);
+    json.Set("comment", user.comment);
+    json.Set("createdAt", user.createdAt);
+    return json;
+}
+
+JsonValue ApiJson::FromRouter(const Router &router)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", router.id);
+    json.Set("name", router.name);
+    json.Set("address", router.address);
+    json.Set("secret", router.secret);
+    json.Set("coaPort", router.coaPort);
+    json.Set("coaSecret", router.coaSecret);
+    json.Set("enable", router.enable);
+    return json;
+}
+
+JsonValue ApiJson::FromProfile(const Profile &profile)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", profile.id);
+    json.Set("name", profile.name);
+    json.Set("nameForUsers", profile.nameForUsers);
+    json.Set("validitySeconds", profile.validitySeconds);
+    json.Set("startWith", StartWithName(profile.startWith));
+    json.Set("downloadLimit", profile.downloadLimit);
+    json.Set("uploadLimit", profile.uploadLimit);
+    json.Set("rateLimit", profile.rateLimit);
+    return json;
+}
+
+JsonValue ApiJson::FromSession(const SessionRecord &session)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", session.id);
+    json.Set("userId", session.userId);
+    json.Set("routerId", session.routerId);
+    json.Set("username", session.username);
+    json.Set("framedIp", session.framedIp);
+    json.Set("callingStationId", session.callingStationId);
+    json.Set("startedAt", session.startedAt);
+    json.Set("lastUpdate", session.lastUpdate);
+    json.Set("endedAt", session.endedAt);
+    json.Set("downloadBytes", session.downloadBytes);
+    json.Set("uploadBytes", session.uploadBytes);
+    json.Set("terminateCause", session.terminateCause);
+    json.Set("active", session.active);
+    return json;
+}
+
+JsonValue ApiJson::FromUserProfile(const UserProfileDetail &detail, int64_t now)
+{
+    const UserProfile &up = detail.userProfile;
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", up.id);
+    json.Set("profileId", up.profileId);
+    json.Set("name", detail.profileName);
+    json.Set("nameForUsers", detail.nameForUsers);
+    json.Set("status", UserProfileStatusName(up.status));
+    json.Set("assignedAt", up.assignedAt);
+    json.Set("startedAt", up.startedAt);
+    json.Set("expiresAt", up.expiresAt);
+    int64_t remaining = up.RemainingSeconds(now);
+    if (up.status == UserProfileStatus::Waiting)
+        remaining = detail.validitySeconds > 0 ? detail.validitySeconds : -1;
+    else if (up.status == UserProfileStatus::Expired)
+        remaining = 0;
+    json.Set("remainingSeconds", remaining);
+    json.Set("downloadRemaining", up.downloadRemaining);
+    json.Set("uploadRemaining", up.uploadRemaining);
+    json.Set("validitySeconds", detail.validitySeconds);
+    json.Set("downloadLimit", detail.downloadLimit);
+    json.Set("uploadLimit", detail.uploadLimit);
+    json.Set("rateLimit", detail.rateLimit);
+    return json;
+}
+
+} // namespace mikrobase

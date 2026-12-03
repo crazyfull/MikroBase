@@ -76,6 +76,42 @@ void SessionRepository::ListByUser(int64_t ownerId, int64_t userId, int64_t limi
                              MapSession, std::move(callback));
 }
 
+void SessionRepository::ListActiveByOwner(int64_t ownerId, int64_t limit, int64_t offset,
+                                          RepositoryCallback<std::vector<SessionRecord>> callback)
+{
+    QueryRows<SessionRecord>(DatabaseStatement(std::string("SELECT ") + SessionColumns +
+                                               " FROM sessions WHERE owner_id = ? AND active = 1 ORDER BY id DESC LIMIT ? OFFSET ?",
+                                               {ownerId, limit, offset}),
+                             MapSession, std::move(callback));
+}
+
+void SessionRepository::CountActiveByOwner(int64_t ownerId, RepositoryCallback<int64_t> callback)
+{
+    Run(DatabaseStatement("SELECT COUNT(*) AS n FROM sessions WHERE owner_id = ? AND active = 1", {ownerId}),
+        [callback](DatabaseResult &&result) {
+            if (!result.Ok())
+                callback(RepositoryResult<int64_t>::Failure(result.Error()));
+            else
+                callback(RepositoryResult<int64_t>::Success(result.At(0, "n").AsInt64()));
+        });
+}
+
+void SessionRepository::ListRecentByOwner(int64_t ownerId, int64_t limit, int64_t offset,
+                                          RepositoryCallback<std::vector<SessionRecord>> callback)
+{
+    QueryRows<SessionRecord>(DatabaseStatement(std::string("SELECT ") + SessionColumns +
+                                               " FROM sessions WHERE owner_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+                                               {ownerId, limit, offset}),
+                             MapSession, std::move(callback));
+}
+
+void SessionRepository::FindById(int64_t ownerId, int64_t id, RepositoryCallback<std::optional<SessionRecord>> callback)
+{
+    QueryOne<SessionRecord>(DatabaseStatement(std::string("SELECT ") + SessionColumns + " FROM sessions WHERE id = ? AND owner_id = ?",
+                                              {id, ownerId}),
+                            MapSession, std::move(callback));
+}
+
 void SessionRepository::DeleteEndedBefore(int64_t endedBefore, RepositoryCallback<int64_t> callback)
 {
     ExecuteForCount(DatabaseStatement("DELETE FROM sessions WHERE active = 0 AND ended_at < ?", {endedBefore}),

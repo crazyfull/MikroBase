@@ -72,6 +72,67 @@ void UserRepository::List(int64_t ownerId, int64_t limit, int64_t offset, Reposi
                     MapUser, std::move(callback));
 }
 
+// Turns the text into a LIKE pattern that matches it literally anywhere (\\ is the escape character).
+static std::string LikePattern(const std::string &text)
+{
+    std::string pattern = "%";
+    for (char c : text) {
+        if (c == '%' || c == '_' || c == '\\')
+            pattern.push_back('\\');
+        pattern.push_back(c);
+    }
+    pattern.push_back('%');
+    return pattern;
+}
+
+void UserRepository::Search(int64_t ownerId, const std::string &text, int64_t limit, int64_t offset,
+                            RepositoryCallback<std::vector<User>> callback)
+{
+    if (text.empty()) {
+        List(ownerId, limit, offset, std::move(callback));
+        return;
+    }
+    QueryRows<User>(DatabaseStatement(std::string("SELECT ") + UserColumns +
+                                      " FROM users WHERE owner_id = ? AND LOWER(username) LIKE LOWER(?) ESCAPE '\\' "
+                                      "ORDER BY id LIMIT ? OFFSET ?",
+                                      {ownerId, LikePattern(text), limit, offset}),
+                    MapUser, std::move(callback));
+}
+
+void UserRepository::CountMatching(int64_t ownerId, const std::string &text, RepositoryCallback<int64_t> callback)
+{
+    if (text.empty()) {
+        Count(ownerId, std::move(callback));
+        return;
+    }
+    Run(DatabaseStatement("SELECT COUNT(*) AS n FROM users WHERE owner_id = ? AND LOWER(username) LIKE LOWER(?) ESCAPE '\\'",
+                          {ownerId, LikePattern(text)}),
+        [callback](DatabaseResult &&result) {
+            if (!result.Ok())
+                callback(RepositoryResult<int64_t>::Failure(result.Error()));
+            else
+                callback(RepositoryResult<int64_t>::Success(result.At(0, "n").AsInt64()));
+        });
+}
+
+void UserRepository::FindAllByUsername(const std::string &username, RepositoryCallback<std::vector<User>> callback)
+{
+    QueryRows<User>(DatabaseStatement(std::string("SELECT ") + UserColumns + " FROM users WHERE username = ? ORDER BY id",
+                                      {username}),
+                    MapUser, std::move(callback));
+}
+
+void UserRepository::ChangePassword(int64_t ownerId, int64_t id, const std::string &newPassword,
+                                    RepositoryCallback<int64_t> callback)
+{
+    if (newPassword.empty()) {
+        callback(RepositoryResult<int64_t>::Failure("the new password is empty"));
+        return;
+    }
+    ExecuteForCount(DatabaseStatement("UPDATE users SET password = ? WHERE id = ? AND owner_id = ?", {newPassword, id, ownerId}),
+                    std::move(callback));
+}
+
 void UserRepository::Count(int64_t ownerId, RepositoryCallback<int64_t> callback)
 {
     Run(DatabaseStatement("SELECT COUNT(*) AS n FROM users WHERE owner_id = ?", {ownerId}),

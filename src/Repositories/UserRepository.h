@@ -23,6 +23,14 @@ public:
     void FindById(int64_t ownerId, int64_t id, RepositoryCallback<std::optional<User>> callback);
     void FindByUsername(int64_t ownerId, const std::string &username, RepositoryCallback<std::optional<User>> callback);
     void List(int64_t ownerId, int64_t limit, int64_t offset, RepositoryCallback<std::vector<User>> callback);
+    // A page of users whose name contains the text (empty text = all), by id.
+    void Search(int64_t ownerId, const std::string &text, int64_t limit, int64_t offset, RepositoryCallback<std::vector<User>> callback);
+    // Count for the same filter.
+    void CountMatching(int64_t ownerId, const std::string &text, RepositoryCallback<int64_t> callback);
+    // The end-user portal: users of every owner with this exact username (names are unique per owner only).
+    void FindAllByUsername(const std::string &username, RepositoryCallback<std::vector<User>> callback);
+    // The user changes its own password. Value: rows changed.
+    void ChangePassword(int64_t ownerId, int64_t id, const std::string &newPassword, RepositoryCallback<int64_t> callback);
     void Count(int64_t ownerId, RepositoryCallback<int64_t> callback);
 };
 

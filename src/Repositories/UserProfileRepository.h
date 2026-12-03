@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Models/UserProfile.h"
+#include "Models/UserProfileDetail.h"
 #include "RepositoryBase.h"
 
 namespace mikrobase {
@@ -21,6 +22,9 @@ public:
     void Assign(int64_t ownerId, int64_t userId, int64_t profileId, RepositoryCallback<int64_t> callback);
 
     void ListByUser(int64_t userId, RepositoryCallback<std::vector<UserProfile>> callback);
+
+    // Same with the name and the limits of the profile, newest first.
+    void ListDetailedByUser(int64_t userId, RepositoryCallback<std::vector<UserProfileDetail>> callback);
 
     // The profile that serves the user now: the active one, else the oldest waiting one.
     void FindCurrent(int64_t userId, RepositoryCallback<std::optional<UserProfile>> callback);

@@ -1,0 +1,27 @@
+#ifndef MIKROBASE_OWNERCONTROLLER_H
+#define MIKROBASE_OWNERCONTROLLER_H
+
+#include "ApiRouter.h"
+#include "WebContext.h"
+
+namespace mikrobase {
+
+// Owners (sellers). Only the main owner creates, changes and deletes owners.
+//   GET    /api/owners
+//   POST   /api/owners                {username, password, name}
+//   PUT    /api/owners/:id            {name, enable}
+//   POST   /api/owners/:id/password   {newPassword}
+//   DELETE /api/owners/:id
+class OwnerController
+{
+public:
+    explicit OwnerController(WebContext &context) : m_context(context) {}
+    void Register(ApiRouter &router);
+
+private:
+    WebContext &m_context;
+};
+
+} // namespace mikrobase
+
+#endif // MIKROBASE_OWNERCONTROLLER_H
