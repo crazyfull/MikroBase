@@ -14,8 +14,8 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 |---|---|---|
 | 0 | Project skeleton, static build (SQLite + libpq + BoringSSL), tests | done |
 | 1 | Database Abstraction Layer (SQLite / PostgreSQL), worker pool + queue | done |
-| 2 | Schema and repositories (owners, users, routers, profiles, ...) | next |
-| 3 | RADIUS: Auth, Accounting, CoA / Disconnect, session cache | |
+| 2 | Schema, migrations, seed and repositories (owners, users, routers, profiles, ...) | done |
+| 3 | RADIUS: Auth, Accounting, CoA / Disconnect, session cache | next |
 | 4 | Web API on RizWEB and the panel UI | |
 
 ## Build
@@ -33,7 +33,7 @@ ctest --test-dir build --output-on-failure
 ./build/mikrobase --version
 ```
 
-Options: `-DMIKROBASE_STATIC=OFF` (dynamic executable), `-DMIKROBASE_ENABLE_TLS=OFF` (no BoringSSL: no HTTPS and no MS-CHAP).
+Options: `-DMIKROBASE_STATIC=OFF` (dynamic executable).
 
 ### Notes on the static binary
 
@@ -51,6 +51,20 @@ always-ready worker, and the result goes to a callback.
 * PostgreSQL: a pool of workers, automatic reconnect.
 * `ExecuteAsync` / `ExecuteTransactionAsync` (callback on a worker thread) and the blocking `Execute` for startup code.
 * Tests: `ctest` runs the SQLite tests; set `MIKROBASE_TEST_PG="host=127.0.0.1 port=5432 dbname=postgres user=postgres"` to run the same tests on PostgreSQL.
+
+## Schema and repositories (`src/Schema`, `src/Models`, `src/Repositories`)
+
+* `SchemaMigrator` applies the numbered migrations of `SchemaMigrations.cpp` (one SQL script for both databases; `{PK}` is replaced by the
+  auto-increment key of the chosen database) and records them in `schema_migrations`. `DatabaseSeeder` creates the main owner
+  `admin` / `admin` (flagged `default_password`, so the panel can suggest a new one) and the default settings (RADIUS ports 1812 / 1813 / 3799).
+* Tables: `owners`, `users` (unique per owner), `routers` (unique address, `0.0.0.0` = any IP, CoA port and secret per router),
+  `profiles` (validity, start rule, download / upload / rate limits), `user_profiles` (remaining download, upload and expiry),
+  `sessions`, `settings`. There are no limitation, attribute, payment or user-group tables.
+* Every repository method is asynchronous (callback on a database worker). Methods take the owner id, so an owner only reaches its own rows.
+* `RouterRepository` keeps a `RouterCache`: the RADIUS server finds router, owner and secret by source IP without a query; the cache is
+  refreshed after every change of the routers table.
+* Owner passwords are hashed (PBKDF2-HMAC-SHA256, BoringSSL). User passwords are stored in clear text because CHAP and MS-CHAP need them.
+* The database connection itself (SQLite path / PostgreSQL connection string) cannot live in the database: it belongs to the start-up configuration (next steps).
 
 ## Code conventions
 

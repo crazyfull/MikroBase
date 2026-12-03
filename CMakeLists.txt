@@ -47,6 +47,9 @@ foreach(_dep netRector RizWEB libEZRadius)
     endif()
 endforeach()
 
+if(NOT MIKROBASE_ENABLE_TLS)
+    message(FATAL_ERROR "MikroBase needs BoringSSL: owner passwords are hashed with it, and the panel and MS-CHAP use it too")
+endif()
 if(MIKROBASE_ENABLE_TLS)
     if(NOT EXISTS "${MIKROBASE_BORINGSSL_DIR}/lib/libssl.a")
         message(FATAL_ERROR "static BoringSSL not found in ${MIKROBASE_BORINGSSL_DIR}: run scripts/BuildBoringSsl.sh (or -DMIKROBASE_ENABLE_TLS=OFF)")
@@ -117,8 +120,11 @@ list(FILTER MIKROBASE_SOURCES EXCLUDE REGEX "/src/main\\.cpp$")
 
 add_library(MikroBaseCore STATIC ${MIKROBASE_SOURCES})
 target_include_directories(MikroBaseCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(MikroBaseCore PUBLIC MikroBaseDrivers EZRadius RizWEB netRector)
-target_compile_options(MikroBaseCore PRIVATE -Wall -Wextra)
+target_include_directories(MikroBaseCore SYSTEM PUBLIC "${MIKROBASE_BORINGSSL_DIR}/include")
+target_link_libraries(MikroBaseCore PUBLIC MikroBaseDrivers EZRadius RizWEB netRector
+    "${MIKROBASE_BORINGSSL_DIR}/lib/libcrypto.a")
+# GCC 13 reports false 'maybe-uninitialized' warnings for std::variant<..., std::string> at -O2
+target_compile_options(MikroBaseCore PRIVATE -Wall -Wextra -Wno-maybe-uninitialized)
 
 add_executable(MikroBase src/main.cpp)
 target_link_libraries(MikroBase PRIVATE MikroBaseCore)

@@ -1,0 +1,413 @@
+// Tests of the schema, the migrations, the seed and every repository, on SQLite and (when
+// MIKROBASE_TEST_PG is set to a libpq connection string) on PostgreSQL. The PostgreSQL database
+// must be a scratch database: its MikroBase tables are dropped first.
+#include <cstdio>
+#include <cstdlib>
+#include <future>
+#include <string>
+#include <unistd.h>
+
+#include "Database/Database.h"
+#include "Models/Profile.h"
+#include "Repositories/OwnerRepository.h"
+#include "Repositories/ProfileRepository.h"
+#include "Repositories/RouterRepository.h"
+#include "Repositories/SessionRepository.h"
+#include "Repositories/SettingsRepository.h"
+#include "Repositories/UserProfileRepository.h"
+#include "Repositories/UserRepository.h"
+#include "Schema/DatabaseSeeder.h"
+#include "Schema/SchemaMigrator.h"
+#include "Schema/SettingKeys.h"
+#include "Security/PasswordHasher.h"
+
+using namespace mikrobase;
+
+static int g_failures = 0;
+static std::string g_label;
+
+static void Check(bool condition, const std::string &what)
+{
+    std::printf("[%s] %s: %s\n", condition ? " ok " : "FAIL", g_label.c_str(), what.c_str());
+    if (!condition)
+        ++g_failures;
+}
+
+// Turns an asynchronous repository call into a blocking one for the tests.
+template <typename T, typename Call>
+static RepositoryResult<T> Await(Call call)
+{
+    auto promise = std::make_shared<std::promise<RepositoryResult<T>>>();
+    std::future<RepositoryResult<T>> future = promise->get_future();
+    call([promise](RepositoryResult<T> &&result) { promise->set_value(std::move(result)); });
+    return future.get();
+}
+
+static void TestPasswordHasher()
+{
+    const std::string first = PasswordHasher::Hash("secret");
+    const std::string second = PasswordHasher::Hash("secret");
+    Check(!first.empty() && first != second, "hashes of the same password differ (random salt)");
+    Check(PasswordHasher::Verify("secret", first) && PasswordHasher::Verify("secret", second), "right password verifies");
+    Check(!PasswordHasher::Verify("Secret", first), "wrong password is refused");
+    Check(!PasswordHasher::Verify("secret", "plain text") && !PasswordHasher::Verify("secret", ""), "garbage hash is refused");
+}
+
+static void TestSchema(Database &db)
+{
+    SchemaMigrator migrator(db);
+    std::string error;
+    Check(migrator.Migrate(error), "migrate a new database: " + error);
+    Check(migrator.CurrentVersion(error) == 1, "schema version is 1");
+    Check(migrator.Migrate(error), "migrating again is harmless: " + error);
+    Check(migrator.CurrentVersion(error) == 1, "schema version is still 1");
+
+    DatabaseSeeder seeder(db);
+    Check(seeder.Seed(error), "seed: " + error);
+    Check(seeder.Seed(error), "seeding again is harmless: " + error);
+
+    DatabaseResult owners = db.Execute(DatabaseStatement("SELECT COUNT(*) AS n FROM owners"));
+    Check(owners.At(0, "n").AsInt64() == 1, "exactly one owner after seeding twice");
+
+    SettingsRepository settings(db);
+    auto all = Await<std::map<std::string, std::string>>([&](auto cb) { settings.GetAll(cb); });
+    Check(all.ok && all.value[SettingKeys::AuthPort] == "1812" && all.value[SettingKeys::AcctPort] == "1813" &&
+              all.value[SettingKeys::CoaPort] == "3799",
+          "default RADIUS ports are stored");
+
+    auto set = Await<int64_t>([&](auto cb) { settings.Set(SettingKeys::AuthPort, "11812", cb); });
+    auto get = Await<std::optional<std::string>>([&](auto cb) { settings.Get(SettingKeys::AuthPort, cb); });
+    Check(set.ok && get.ok && get.value && *get.value == "11812", "Set replaces a setting");
+    auto missing = Await<std::optional<std::string>>([&](auto cb) { settings.Get("no.such.setting", cb); });
+    Check(missing.ok && !missing.value, "unknown setting is empty");
+}
+
+static int64_t TestOwners(Database &db, int64_t &mainOwnerId)
+{
+    OwnerRepository owners(db);
+
+    auto login = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("admin", "admin", cb); });
+    Check(login.ok && login.value && login.value->isMain && login.value->defaultPassword, "admin / admin logs in as the main owner");
+    mainOwnerId = login.value ? login.value->id : 0;
+    Check(login.value && login.value->passwordHash.find("admin") == std::string::npos, "the password is stored hashed");
+
+    auto bad = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("admin", "wrong", cb); });
+    Check(bad.ok && !bad.value, "wrong password does not log in");
+
+    auto created = Await<int64_t>([&](auto cb) { owners.Create("seller1", "pass1", "Seller One", cb); });
+    Check(created.ok && created.value > 0, "create an owner: " + created.error);
+    auto duplicate = Await<int64_t>([&](auto cb) { owners.Create("seller1", "other", "Again", cb); });
+    Check(!duplicate.ok, "duplicate owner username is refused");
+
+    auto sellerLogin = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("seller1", "pass1", cb); });
+    Check(sellerLogin.ok && sellerLogin.value && !sellerLogin.value->isMain && !sellerLogin.value->defaultPassword, "new owner logs in, not main");
+
+    auto changed = Await<int64_t>([&](auto cb) { owners.ChangePassword(mainOwnerId, "newpass", cb); });
+    auto relogin = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("admin", "newpass", cb); });
+    auto oldLogin = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("admin", "admin", cb); });
+    Check(changed.ok && relogin.value && !relogin.value->defaultPassword && !oldLogin.value, "changing the password works and clears the default flag");
+
+    auto disabled = Await<int64_t>([&](auto cb) { owners.Update(created.value, "Seller One", false, cb); });
+    auto disabledLogin = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("seller1", "pass1", cb); });
+    Check(disabled.ok && !disabledLogin.value, "a disabled owner cannot log in");
+
+    auto deleteMain = Await<int64_t>([&](auto cb) { owners.Delete(mainOwnerId, cb); });
+    Check(deleteMain.ok && deleteMain.value == 0, "the main owner cannot be deleted");
+
+    auto list = Await<std::vector<Owner>>([&](auto cb) { owners.List(cb); });
+    Check(list.ok && list.value.size() == 2, "list shows both owners");
+    return created.value;
+}
+
+static void TestRouters(Database &db, int64_t ownerA, int64_t ownerB)
+{
+    RouterRepository routers(db);
+
+    Router first;
+    first.ownerId = ownerA;
+    first.name = "tower 1";
+    first.address = "10.0.0.1";
+    first.secret = "s1";
+    first.coaPort = 3799;
+    auto created = Await<int64_t>([&](auto cb) { routers.Create(first, cb); });
+    Check(created.ok && created.value > 0, "create a router: " + created.error);
+    Check(routers.Cache().Size() == 1, "the cache already holds the new router");
+
+    auto found = routers.Cache().Find("10.0.0.1");
+    Check(found && found->ownerId == ownerA && found->secret == "s1" && found->EffectiveCoaSecret() == "s1", "cache finds the router by IP");
+    Check(routers.Cache().Find("10.0.0.2") == nullptr, "an unknown IP has no router");
+
+    Router any;
+    any.ownerId = ownerB;
+    any.name = "everything else";
+    any.address = Router::AnyAddress;
+    any.secret = "s-any";
+    any.coaSecret = "coa-any";
+    auto anyCreated = Await<int64_t>([&](auto cb) { routers.Create(any, cb); });
+    Check(anyCreated.ok, "create a 0.0.0.0 router: " + anyCreated.error);
+    auto viaAny = routers.Cache().Find("10.0.0.2");
+    Check(viaAny && viaAny->ownerId == ownerB && viaAny->EffectiveCoaSecret() == "coa-any", "0.0.0.0 answers every unknown IP");
+    auto exact = routers.Cache().Find("10.0.0.1");
+    Check(exact && exact->ownerId == ownerA, "an exact IP wins over 0.0.0.0");
+
+    auto duplicate = Await<int64_t>([&](auto cb) { routers.Create(first, cb); });
+    Check(!duplicate.ok, "a second router with the same address is refused");
+
+    Router changed = first;
+    changed.id = created.value;
+    changed.enable = false;
+    auto updated = Await<int64_t>([&](auto cb) { routers.Update(changed, cb); });
+    Check(updated.ok && updated.value == 1, "update a router");
+    auto disabledFind = routers.Cache().Find("10.0.0.1");
+    Check(disabledFind && disabledFind->ownerId == ownerB, "a disabled router leaves the cache (0.0.0.0 answers instead)");
+
+    auto otherOwnerDelete = Await<int64_t>([&](auto cb) { routers.Delete(ownerB, created.value, cb); });
+    Check(otherOwnerDelete.ok && otherOwnerDelete.value == 0, "an owner cannot delete the router of another owner");
+
+    auto list = Await<std::vector<Router>>([&](auto cb) { routers.ListByOwner(ownerA, cb); });
+    Check(list.ok && list.value.size() == 1 && !list.value[0].enable, "list by owner");
+
+    auto reloaded = Await<int64_t>([&](auto cb) { routers.Reload(cb); });
+    Check(reloaded.ok && reloaded.value == 1, "Reload() rebuilds the cache from the table (1 enabled router)");
+
+    auto removed = Await<int64_t>([&](auto cb) { routers.Delete(ownerA, created.value, cb); });
+    Check(removed.ok && removed.value == 1, "delete a router");
+    auto removedAny = Await<int64_t>([&](auto cb) { routers.Delete(ownerB, anyCreated.value, cb); });
+    Check(removedAny.ok && routers.Cache().Size() == 0, "cache is empty after deleting every router");
+}
+
+static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t ownerB)
+{
+    UserRepository users(db);
+    ProfileRepository profiles(db);
+    UserProfileRepository userProfiles(db);
+    SessionRepository sessions(db);
+
+    // --- users
+    User ali;
+    ali.ownerId = ownerA;
+    ali.username = "ali";
+    ali.password = "ali-pass";
+    ali.sharedUsers = 2;
+    auto aliId = Await<int64_t>([&](auto cb) { users.Create(ali, cb); });
+    Check(aliId.ok && aliId.value > 0, "create a user: " + aliId.error);
+    auto aliAgain = Await<int64_t>([&](auto cb) { users.Create(ali, cb); });
+    Check(!aliAgain.ok, "the same username twice for one owner is refused");
+    User aliOther = ali;
+    aliOther.ownerId = ownerB;
+    auto aliOtherId = Await<int64_t>([&](auto cb) { users.Create(aliOther, cb); });
+    Check(aliOtherId.ok, "the same username for another owner is allowed");
+
+    User invalid = ali;
+    invalid.username = "bad";
+    invalid.sharedUsers = 0;
+    auto invalidResult = Await<int64_t>([&](auto cb) { users.Create(invalid, cb); });
+    Check(!invalidResult.ok, "shared users below 1 is refused");
+
+    auto found = Await<std::optional<User>>([&](auto cb) { users.FindByUsername(ownerA, "ali", cb); });
+    Check(found.ok && found.value && found.value->password == "ali-pass" && found.value->sharedUsers == 2 && found.value->id == aliId.value,
+          "find a user by owner and username");
+    auto hidden = Await<std::optional<User>>([&](auto cb) { users.FindById(ownerB, aliId.value, cb); });
+    Check(hidden.ok && !hidden.value, "an owner cannot see the user of another owner");
+
+    User edited = *found.value;
+    edited.password = "new-pass";
+    edited.enable = false;
+    auto edit = Await<int64_t>([&](auto cb) { users.Update(edited, cb); });
+    auto editedFound = Await<std::optional<User>>([&](auto cb) { users.FindById(ownerA, aliId.value, cb); });
+    Check(edit.ok && edit.value == 1 && editedFound.value && editedFound.value->password == "new-pass" && !editedFound.value->enable, "update a user");
+
+    User reza = ali;
+    reza.username = "reza";
+    Await<int64_t>([&](auto cb) { users.Create(reza, cb); });
+    auto count = Await<int64_t>([&](auto cb) { users.Count(ownerA, cb); });
+    auto page = Await<std::vector<User>>([&](auto cb) { users.List(ownerA, 1, 1, cb); });
+    Check(count.ok && count.value == 2 && page.ok && page.value.size() == 1 && page.value[0].username == "reza", "count and paged list");
+
+    // --- profiles
+    Profile monthly;
+    monthly.ownerId = ownerA;
+    monthly.name = "monthly 10GB";
+    monthly.nameForUsers = "Monthly";
+    monthly.validitySeconds = 30 * 24 * 3600;
+    monthly.startWith = StartWith::FirstAuth;
+    monthly.downloadLimit = 10000;
+    monthly.uploadLimit = 0;
+    monthly.rateLimit = "10M/20M";
+    auto monthlyId = Await<int64_t>([&](auto cb) { profiles.Create(monthly, cb); });
+    Check(monthlyId.ok && monthlyId.value > 0, "create a profile: " + monthlyId.error);
+
+    Profile immediate = monthly;
+    immediate.name = "daily";
+    immediate.validitySeconds = 24 * 3600;
+    immediate.startWith = StartWith::Assigned;
+    immediate.downloadLimit = 0;
+    auto immediateId = Await<int64_t>([&](auto cb) { profiles.Create(immediate, cb); });
+    Check(immediateId.ok, "create a second profile");
+
+    auto profileFound = Await<std::optional<Profile>>([&](auto cb) { profiles.FindById(ownerA, monthlyId.value, cb); });
+    Check(profileFound.value && profileFound.value->rateLimit == "10M/20M" && profileFound.value->startWith == StartWith::FirstAuth &&
+              profileFound.value->downloadLimit == 10000,
+          "profile fields are stored (limits and rate limit live in the profile)");
+    auto profileList = Await<std::vector<Profile>>([&](auto cb) { profiles.List(ownerA, cb); });
+    Check(profileList.ok && profileList.value.size() == 2, "list profiles");
+
+    // --- user profiles
+    auto crossOwner = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerB, aliId.value, monthlyId.value, cb); });
+    Check(!crossOwner.ok, "a profile cannot be assigned across owners");
+
+    auto assigned = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, aliId.value, monthlyId.value, cb); });
+    Check(assigned.ok && assigned.value > 0, "assign a first-auth profile: " + assigned.error);
+    auto current = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    Check(current.value && current.value->status == UserProfileStatus::Waiting && current.value->downloadRemaining == 10000 &&
+              current.value->uploadRemaining == UserProfile::Unlimited && current.value->expiresAt == 0,
+          "it waits for the first authentication, with the limits as remaining amounts");
+
+    auto started = Await<int64_t>([&](auto cb) { userProfiles.Start(assigned.value, monthly.validitySeconds, cb); });
+    auto startedAgain = Await<int64_t>([&](auto cb) { userProfiles.Start(assigned.value, monthly.validitySeconds, cb); });
+    auto running = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    Check(started.ok && started.value == 1 && startedAgain.value == 0 && running.value && running.value->status == UserProfileStatus::Active &&
+              running.value->expiresAt > running.value->startedAt,
+          "Start() activates it once and sets the expiry");
+    Check(running.value && running.value->RemainingSeconds(running.value->startedAt) == monthly.validitySeconds &&
+              running.value->RemainingSeconds(running.value->expiresAt + 5) == 0,
+          "remaining time is computed from the expiry");
+
+    Await<int64_t>([&](auto cb) { userProfiles.AddUsage(assigned.value, 4000, 123456, cb); });
+    auto used = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    Check(used.value && used.value->downloadRemaining == 6000 && used.value->uploadRemaining == UserProfile::Unlimited,
+          "usage lowers the remaining download, an unlimited upload stays unlimited");
+    Await<int64_t>([&](auto cb) { userProfiles.AddUsage(assigned.value, 999999, 0, cb); });
+    auto exhausted = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    Check(exhausted.value && exhausted.value->downloadRemaining == 0, "the remaining download never goes below 0");
+
+    auto daily = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, aliId.value, immediateId.value, cb); });
+    auto all = Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(aliId.value, cb); });
+    Check(daily.ok && all.ok && all.value.size() == 2 && all.value[1].status == UserProfileStatus::Active &&
+              all.value[1].downloadRemaining == UserProfile::Unlimited && all.value[1].expiresAt > 0,
+          "an 'assigned' profile is active at once");
+
+    auto expired = Await<int64_t>([&](auto cb) { userProfiles.ExpireDue(running.value->expiresAt + 1, cb); });
+    Check(expired.ok && expired.value == 2, "ExpireDue() expires the active profiles whose validity is over");
+
+    auto deleteUsedProfile = Await<int64_t>([&](auto cb) { profiles.Delete(ownerA, monthlyId.value, cb); });
+    Check(!deleteUsedProfile.ok, "a profile that is given to a user cannot be deleted");
+
+    // --- sessions
+    const int64_t routerId = [&] {
+        RouterRepository routers(db);
+        Router router;
+        router.ownerId = ownerA;
+        router.name = "r";
+        router.address = "10.9.9.9";
+        router.secret = "x";
+        return Await<int64_t>([&](auto cb) { routers.Create(router, cb); }).value;
+    }();
+
+    SessionRecord session;
+    session.ownerId = ownerA;
+    session.userId = aliId.value;
+    session.routerId = routerId;
+    session.username = "ali";
+    session.acctSessionId = "81000001";
+    session.framedIp = "172.16.0.5";
+    session.callingStationId = "AA:BB:CC:DD:EE:FF";
+    auto sessionId = Await<int64_t>([&](auto cb) { sessions.Insert(session, cb); });
+    Check(sessionId.ok && sessionId.value > 0, "insert a session: " + sessionId.error);
+
+    auto interim = Await<int64_t>([&](auto cb) { sessions.UpdateAccounting(routerId, "81000001", 5000, 700, cb); });
+    auto active = Await<std::vector<SessionRecord>>([&](auto cb) { sessions.LoadActive(cb); });
+    Check(interim.ok && interim.value == 1 && active.ok && active.value.size() == 1 && active.value[0].downloadBytes == 5000 &&
+              active.value[0].uploadBytes == 700 && active.value[0].framedIp == "172.16.0.5",
+          "interim update, and LoadActive returns the online session");
+
+    auto closed = Await<int64_t>([&](auto cb) { sessions.Close(routerId, "81000001", 9000, 900, "User-Request", cb); });
+    auto closedAgain = Await<int64_t>([&](auto cb) { sessions.Close(routerId, "81000001", 9000, 900, "User-Request", cb); });
+    auto afterClose = Await<std::vector<SessionRecord>>([&](auto cb) { sessions.LoadActive(cb); });
+    Check(closed.ok && closed.value == 1 && closedAgain.value == 0 && afterClose.ok && afterClose.value.empty(), "Stop closes the session once");
+
+    auto history = Await<std::vector<SessionRecord>>([&](auto cb) { sessions.ListByUser(ownerA, aliId.value, 10, cb); });
+    Check(history.ok && history.value.size() == 1 && !history.value[0].active && history.value[0].terminateCause == "User-Request" &&
+              history.value[0].downloadBytes == 9000,
+          "the session history keeps the final totals");
+
+    auto purged = Await<int64_t>([&](auto cb) { sessions.DeleteEndedBefore(history.value[0].endedAt + 1, cb); });
+    Check(purged.ok && purged.value == 1, "old ended sessions can be deleted");
+
+    // --- cascade: deleting a user removes its profiles and sessions
+    Await<int64_t>([&](auto cb) { sessions.Insert(session, cb); });
+    auto deleteUser = Await<int64_t>([&](auto cb) { users.Delete(ownerA, aliId.value, cb); });
+    DatabaseResult leftovers = db.Execute(DatabaseStatement(
+        "SELECT (SELECT COUNT(*) FROM user_profiles WHERE user_id = ?) + (SELECT COUNT(*) FROM sessions WHERE user_id = ?) AS n",
+        {aliId.value, aliId.value}));
+    Check(deleteUser.ok && deleteUser.value == 1 && leftovers.At(0, "n").AsInt64() == 0, "deleting a user deletes its user profiles and sessions");
+
+    // --- cascade: deleting an owner removes everything it owns
+    OwnerRepository owners(db);
+    auto deleteOwner = Await<int64_t>([&](auto cb) { owners.Delete(ownerA, cb); });
+    DatabaseResult rest = db.Execute(DatabaseStatement(
+        "SELECT (SELECT COUNT(*) FROM users WHERE owner_id = ?) + (SELECT COUNT(*) FROM profiles WHERE owner_id = ?) + "
+        "(SELECT COUNT(*) FROM routers WHERE owner_id = ?) AS n",
+        {ownerA, ownerA, ownerA}));
+    Check(deleteOwner.ok && deleteOwner.value == 1 && rest.At(0, "n").AsInt64() == 0, "deleting an owner deletes its users, profiles and routers");
+}
+
+static void RunAll(Database &db)
+{
+    TestSchema(db);
+    int64_t mainOwnerId = 0;
+    const int64_t sellerId = TestOwners(db, mainOwnerId);
+    TestRouters(db, sellerId, mainOwnerId);
+    TestUsersProfilesAndSessions(db, sellerId, mainOwnerId);
+}
+
+int main()
+{
+    g_label = "hash";
+    TestPasswordHasher();
+
+    {
+        g_label = "sqlite";
+        char path[] = "/tmp/mikrobase-repo-XXXXXX";
+        int fd = mkstemp(path);
+        if (fd >= 0)
+            close(fd);
+
+        DatabaseConfig config;
+        config.sqlitePath = path;
+        Database db;
+        std::string error;
+        const bool opened = db.Open(config, error);
+        Check(opened, "open database: " + error);
+        if (opened)
+            RunAll(db);
+        db.Close();
+        unlink(path);
+        unlink((std::string(path) + "-wal").c_str());
+        unlink((std::string(path) + "-shm").c_str());
+    }
+
+    if (const char *connection = std::getenv("MIKROBASE_TEST_PG"); connection && *connection) {
+        g_label = "postgres";
+        DatabaseConfig config;
+        config.type = DatabaseType::Postgres;
+        config.postgresConnectionString = connection;
+        Database db;
+        std::string error;
+        const bool opened = db.Open(config, error);
+        Check(opened, "open database: " + error);
+        if (opened) {
+            db.Execute(DatabaseStatement::Script(
+                "DROP TABLE IF EXISTS sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+            RunAll(db);
+            db.Execute(DatabaseStatement::Script(
+                "DROP TABLE IF EXISTS sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+        }
+        db.Close();
+    } else {
+        std::printf("[skip] postgres tests (set MIKROBASE_TEST_PG to a libpq connection string)\n");
+    }
+
+    std::printf("%s\n", g_failures == 0 ? "all checks passed" : "some checks FAILED");
+    return g_failures == 0 ? 0 : 1;
+}

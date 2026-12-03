@@ -1,0 +1,108 @@
+#include "SchemaMigrations.h"
+
+namespace mikrobase {
+
+// Only types and syntax that SQLite and PostgreSQL share are used:
+// TEXT, INTEGER, BIGINT, INTEGER 0/1 as boolean, unix seconds as time, CREATE ... IF NOT EXISTS.
+static const char *InitialSchema = R"SQL(
+CREATE TABLE IF NOT EXISTS owners (
+    id {PK},
+    username TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    enable INTEGER NOT NULL DEFAULT 1,
+    is_main INTEGER NOT NULL DEFAULT 0,
+    default_password INTEGER NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    password TEXT NOT NULL,
+    shared_users INTEGER NOT NULL DEFAULT 1,
+    enable INTEGER NOT NULL DEFAULT 1,
+    comment TEXT NOT NULL DEFAULT '',
+    created_at BIGINT NOT NULL,
+    UNIQUE (owner_id, username)
+);
+
+CREATE TABLE IF NOT EXISTS routers (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL UNIQUE,
+    secret TEXT NOT NULL,
+    coa_port INTEGER NOT NULL DEFAULT 3799,
+    coa_secret TEXT NOT NULL DEFAULT '',
+    enable INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    name_for_users TEXT NOT NULL DEFAULT '',
+    validity_seconds BIGINT NOT NULL DEFAULT 0,
+    start_with TEXT NOT NULL DEFAULT 'first-auth',
+    download_limit BIGINT NOT NULL DEFAULT 0,
+    upload_limit BIGINT NOT NULL DEFAULT 0,
+    rate_limit TEXT NOT NULL DEFAULT '',
+    UNIQUE (owner_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS user_profiles (
+    id {PK},
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    profile_id BIGINT NOT NULL REFERENCES profiles(id) ON DELETE RESTRICT,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    assigned_at BIGINT NOT NULL,
+    started_at BIGINT NOT NULL DEFAULT 0,
+    expires_at BIGINT NOT NULL DEFAULT 0,
+    download_remaining BIGINT NOT NULL DEFAULT -1,
+    upload_remaining BIGINT NOT NULL DEFAULT -1
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    router_id BIGINT NOT NULL REFERENCES routers(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    acct_session_id TEXT NOT NULL,
+    framed_ip TEXT NOT NULL DEFAULT '',
+    calling_station_id TEXT NOT NULL DEFAULT '',
+    started_at BIGINT NOT NULL,
+    last_update BIGINT NOT NULL,
+    ended_at BIGINT NOT NULL DEFAULT 0,
+    download_bytes BIGINT NOT NULL DEFAULT 0,
+    upload_bytes BIGINT NOT NULL DEFAULT 0,
+    terminate_cause TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_owner ON users(owner_id);
+CREATE INDEX IF NOT EXISTS idx_routers_owner ON routers(owner_id);
+CREATE INDEX IF NOT EXISTS idx_profiles_owner ON profiles(owner_id);
+CREATE INDEX IF NOT EXISTS idx_user_profiles_user ON user_profiles(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(active);
+CREATE INDEX IF NOT EXISTS idx_sessions_acct ON sessions(router_id, acct_session_id);
+)SQL";
+
+const std::vector<SchemaMigration> &SchemaMigrationList()
+{
+    static const std::vector<SchemaMigration> migrations = {
+        {1, "initial schema", InitialSchema},
+    };
+    return migrations;
+}
+
+} // namespace mikrobase
