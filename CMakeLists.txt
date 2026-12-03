@@ -24,6 +24,7 @@ endif()
 #   git submodule update --init --depth 1
 #   scripts/BuildBoringSsl.sh                            (once: static BoringSSL into libs/boringssl)
 #   scripts/BuildPostgresClient.sh                       (once: static libpq into libs/postgres)
+#   scripts/BuildSqlite.sh                               (optional: own static SQLite into libs/sqlite)
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build -j"$(nproc)"
 #   ctest --test-dir build --output-on-failure
@@ -32,6 +33,8 @@ option(MIKROBASE_BUILD_TESTS "Build the tests" ON)
 option(MIKROBASE_ENABLE_TLS "HTTPS panel and RADIUS crypto (MS-CHAP, MPPE, EAP) through BoringSSL" ON)
 set(MIKROBASE_BORINGSSL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/boringssl" CACHE PATH
     "Prefix of the static BoringSSL (include/ and lib/), built by scripts/BuildBoringSsl.sh")
+set(MIKROBASE_SQLITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/sqlite" CACHE PATH
+    "Prefix of a static SQLite (include/ and lib/), built by scripts/BuildSqlite.sh; the system libsqlite3.a is the fallback")
 set(MIKROBASE_POSTGRES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/libs/postgres" CACHE PATH
     "Prefix of the static libpq (include/ and lib/), built by scripts/BuildPostgresClient.sh")
 
@@ -72,10 +75,19 @@ add_subdirectory(third_party/RizWEB EXCLUDE_FROM_ALL)
 set(_saved_suffixes ${CMAKE_FIND_LIBRARY_SUFFIXES})
 set(CMAKE_FIND_LIBRARY_SUFFIXES .a)
 
-find_library(MIKROBASE_SQLITE_LIB NAMES sqlite3)
-find_path(MIKROBASE_SQLITE_INCLUDE NAMES sqlite3.h)
-if(NOT MIKROBASE_SQLITE_LIB OR NOT MIKROBASE_SQLITE_INCLUDE)
-    message(FATAL_ERROR "static SQLite not found (libsqlite3.a + sqlite3.h): install libsqlite3-dev")
+# SQLite: the copy built by scripts/BuildSqlite.sh (libs/sqlite) wins over the system libsqlite3.a
+find_library(MIKROBASE_SQLITE_LIB NAMES sqlite3 PATHS "${MIKROBASE_SQLITE_DIR}/lib" NO_DEFAULT_PATH)
+if(MIKROBASE_SQLITE_LIB AND EXISTS "${MIKROBASE_SQLITE_DIR}/include/sqlite3.h")
+    set(MIKROBASE_SQLITE_INCLUDE "${MIKROBASE_SQLITE_DIR}/include")
+    message(STATUS "MikroBase: SQLite from ${MIKROBASE_SQLITE_DIR}")
+else()
+    unset(MIKROBASE_SQLITE_LIB CACHE)
+    find_library(MIKROBASE_SQLITE_LIB NAMES sqlite3)
+    find_path(MIKROBASE_SQLITE_INCLUDE NAMES sqlite3.h)
+    if(NOT MIKROBASE_SQLITE_LIB OR NOT MIKROBASE_SQLITE_INCLUDE)
+        message(FATAL_ERROR "static SQLite not found: run scripts/BuildSqlite.sh (or install libsqlite3-dev)")
+    endif()
+    message(STATUS "MikroBase: SQLite from the system (${MIKROBASE_SQLITE_LIB})")
 endif()
 
 find_library(MIKROBASE_PQ_LIB NAMES pq PATHS "${MIKROBASE_POSTGRES_DIR}/lib" NO_DEFAULT_PATH)

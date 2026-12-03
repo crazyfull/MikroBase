@@ -20,12 +20,13 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 
 ## Build
 
-Requirements: Linux, g++ 13 (C++17), CMake 3.22+, Ninja, git, perl, bison, python3, `libsqlite3-dev` (provides `libsqlite3.a`).
+Requirements: Linux, g++ 13 (C++17), CMake 3.22+, Ninja, git, perl, bison, python3, `libsqlite3-dev` (only when `scripts/BuildSqlite.sh` is not used).
 
 ```sh
 git clone --recurse-submodules --depth 1 https://github.com/crazyfull/MikroBase && cd MikroBase
 scripts/BuildBoringSsl.sh          # once: libs/boringssl  (static libssl / libcrypto)
 scripts/BuildPostgresClient.sh     # once: libs/postgres   (static libpq, no optional dependencies)
+scripts/BuildSqlite.sh             # optional: libs/sqlite (own static SQLite, no dlopen); else the system libsqlite3.a is used
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
@@ -36,7 +37,7 @@ Options: `-DMIKROBASE_STATIC=OFF` (dynamic executable), `-DMIKROBASE_ENABLE_TLS=
 
 ### Notes on the static binary
 
-* glibc warns about `getaddrinfo`, `getpwuid_r` and `dlopen` in static executables. Use an IP address (or a Unix socket)
+* glibc warns about `getaddrinfo` and `getpwuid_r` in static executables (and about `dlopen` when the system SQLite is used instead of `libs/sqlite`). Use an IP address (or a Unix socket)
   for PostgreSQL instead of a host name; MikroBase's own network code uses netRector's resolver.
 * libpq is built without SSL: the PostgreSQL connection is not encrypted (use localhost, a Unix socket or a trusted network / tunnel).
 
