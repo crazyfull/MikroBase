@@ -434,6 +434,24 @@ static void TestService()
     });
     Check(started && WaitUntil([&] { return online() == 1; }), "the active session is restored from the database");
 
+    // ---- the router with address 0.0.0.0 serves every sender
+    Router any = router;
+    any.id = Await<std::optional<Router>>([&](auto cb) { routers.ListByOwner(ownerId, [cb](RepositoryResult<std::vector<Router>> &&l) {
+        RepositoryResult<std::optional<Router>> one;
+        one.value = l.value.front();
+        cb(std::move(one));
+    }); }).value->id;
+    any.address = Router::AnyAddress;
+    Check(Await<int64_t>([&](auto cb) { routers.Update(any, cb); }).ok, "router changed to 0.0.0.0");
+    h.Run([&] { service->RoutersChanged(); });
+    r = Access(h, "bob", "pw1");
+    Check(r.ok && r.type == ACCESS_REJECT && r.message == "No profile", "the 0.0.0.0 router answers a sender without its own router");
+    any.address = "10.9.9.9";
+    Await<int64_t>([&](auto cb) { routers.Update(any, cb); });
+    h.Run([&] { service->RoutersChanged(); });
+    r = Access(h, "bob", "pw1");
+    Check(!r.ok, "after the address changed, the loopback sender is unknown again (dropped)");
+
     h.Run([&] { service.reset(); });
     db.Close();
     unlink(path);

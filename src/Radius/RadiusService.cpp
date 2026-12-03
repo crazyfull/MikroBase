@@ -1,7 +1,5 @@
 #include "RadiusService.h"
 
-#include <cstdio>
-
 namespace mikrobase {
 
 RadiusService::RadiusService(netrector::EpollReactor *reactor, UserRepository &users, ProfileRepository &profiles,
@@ -66,17 +64,18 @@ size_t RadiusService::KillUser(int64_t userId, const std::string &cause)
 void RadiusService::SyncRouters()
 {
     std::set<std::string> wanted;
+    bool hasDefault = false;
     for (const auto &router : m_context.routers.Cache().All()) {
         if (router->address == Router::AnyAddress) {
-            // libEZRadius drops packets of senders that are not in its RAS list, so a "any address" router
-            // cannot be served until the library gets a default RAS (see README).
-            std::fprintf(stderr, "mikrobase: router '%s' uses 0.0.0.0, which the RADIUS library cannot match yet\n",
-                         router->name.c_str());
+            // the router for every address that has no router of its own (libEZRadius default RAS)
+            hasDefault = m_server.RASList()->SetDefaultRAS(router->secret.c_str());
             continue;
         }
         if (m_server.RASList()->SetRAS(router->secret.c_str(), router->address.c_str()))
             wanted.insert(router->address);
     }
+    if (!hasDefault)
+        m_server.RASList()->ClearDefaultRAS();
     for (const std::string &old : m_rasAddresses) {
         if (!wanted.count(old))
             m_server.RASList()->removeRASByIP(old.c_str());

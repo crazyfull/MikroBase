@@ -15,7 +15,7 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 | 0 | Project skeleton, static build (SQLite + libpq + BoringSSL), tests | done |
 | 1 | Database Abstraction Layer (SQLite / PostgreSQL), worker pool + queue | done |
 | 2 | Schema, migrations, seed and repositories (owners, users, routers, profiles, ...) | done |
-| 3 | RADIUS: Auth, Accounting, CoA / Disconnect, online session list | done (see the 0.0.0.0 note) |
+| 3 | RADIUS: Auth, Accounting, CoA / Disconnect, online session list | done |
 | 4 | Web API on RizWEB, panel UI, start-up config file, `main` wiring | next |
 
 ## Build
@@ -88,9 +88,8 @@ callbacks return to it with `Post()`).
 * After a restart the sessions still marked active are restored into the list (`SessionRepository::LoadActive`).
 * Call `RadiusService::RoutersChanged()` after a change of the routers table, and `KillUser()` when the panel disables or deletes a user.
 
-**Note, router address `0.0.0.0` (any IP):** libEZRadius drops packets of senders that are not in its RAS list before the callback
-runs, and the list has no wildcard entry. Such a router is stored and cached, but it can not be served until `EZRASList::GetRAS`
-gets a default entry (a few lines in libEZRadius); MikroBase prints a warning for it. Routers with a concrete address work.
+**Router address `0.0.0.0` (any IP):** serves every sender that has no router of its own (exact addresses win). It uses the default
+RAS of libEZRadius (`EZRASList::SetDefaultRAS`). The real router address for Disconnect-Requests is taken from the accounting packets.
 
 ## Code conventions
 
