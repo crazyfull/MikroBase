@@ -1,0 +1,66 @@
+#ifndef MIKROBASE_RADIUSSERVICE_H
+#define MIKROBASE_RADIUSSERVICE_H
+
+#include <memory>
+#include <set>
+#include <string>
+
+#include "AccountingHandler.h"
+#include "AuthHandler.h"
+#include "EZRadiusServer.h"
+#include "ExpiryMonitor.h"
+#include "RadiusContext.h"
+#include "SessionTerminator.h"
+
+namespace mikrobase {
+
+// The RADIUS part of MikroBase: one EZRadiusServer (Access on one port, Accounting on another) on the reactor,
+// the handlers, the expiry timer and the online list.
+//
+// Everything runs on the reactor thread: call Start() / Stop() / KillUser() from it (reactor->post from elsewhere).
+// RouterRepository changes must be followed by RoutersChanged() so the list of known routers (RAS list) follows.
+class RadiusService
+{
+public:
+    RadiusService(netrector::EpollReactor *reactor, UserRepository &users, ProfileRepository &profiles,
+                  UserProfileRepository &userProfiles, SessionRepository &sessions, RouterRepository &routers,
+                  const RadiusSettings &settings);
+    ~RadiusService();
+    RadiusService(const RadiusService &) = delete;
+    RadiusService &operator=(const RadiusService &) = delete;
+
+    // Binds the ports, loads the routers into the RAS list and restores the sessions that were online at the last stop.
+    bool Start(std::string &error);
+    void Stop();
+    bool IsStarted() const { return m_started; }
+
+    // Thread safe: refreshes the RAS list from the router cache on the reactor thread.
+    void RoutersChanged();
+
+    // Disconnects every online session of a user (disable, delete, new profile ...). Value: how many.
+    size_t KillUser(int64_t userId, const std::string &cause);
+
+    size_t OnlineCount() const { return m_context.table.Size(); }
+    SessionTable &Table() { return m_context.table; }
+    ExpiryMonitor &Monitor() { return m_monitor; }
+    EZRadiusServer &Server() { return m_server; }
+
+private:
+    static void OnRequest(RADIUSPacketTypeCodes type, RadiusPacket &request, EZRadiusClientIdentify &from,
+                          EZRadiusServer *server, void *self);
+    void SyncRouters();
+    void RestoreSessions();
+
+    RadiusContext m_context;
+    EZRadiusServer m_server;
+    SessionTerminator m_terminator;
+    AuthHandler m_auth;
+    AccountingHandler m_accounting;
+    ExpiryMonitor m_monitor;
+    std::set<std::string> m_rasAddresses;
+    bool m_started = false;
+};
+
+} // namespace mikrobase
+
+#endif // MIKROBASE_RADIUSSERVICE_H

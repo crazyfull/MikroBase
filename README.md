@@ -15,8 +15,8 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 | 0 | Project skeleton, static build (SQLite + libpq + BoringSSL), tests | done |
 | 1 | Database Abstraction Layer (SQLite / PostgreSQL), worker pool + queue | done |
 | 2 | Schema, migrations, seed and repositories (owners, users, routers, profiles, ...) | done |
-| 3 | RADIUS: Auth, Accounting, CoA / Disconnect, session cache | next |
-| 4 | Web API on RizWEB and the panel UI | |
+| 3 | RADIUS: Auth, Accounting, CoA / Disconnect, online session list | done (see the 0.0.0.0 note) |
+| 4 | Web API on RizWEB, panel UI, start-up config file, `main` wiring | next |
 
 ## Build
 
@@ -65,6 +65,32 @@ always-ready worker, and the result goes to a callback.
   refreshed after every change of the routers table.
 * Owner passwords are hashed (PBKDF2-HMAC-SHA256, BoringSSL). User passwords are stored in clear text because CHAP and MS-CHAP need them.
 * The database connection itself (SQLite path / PostgreSQL connection string) cannot live in the database: it belongs to the start-up configuration (next steps).
+
+## RADIUS (`src/Radius`)
+
+`RadiusService` runs one `EZRadiusServer` on the netRector reactor (everything RADIUS happens on that one thread; database
+callbacks return to it with `Post()`).
+
+* **Access-Request** (`AuthHandler`): router (and so the owner) is found by source IP in the `RouterCache`, the user inside that owner.
+  PAP, CHAP, MS-CHAPv1 and MS-CHAPv2 (`PasswordVerifier`). `AccessPolicy` decides: user enabled, profile waiting (starts now when it
+  starts with first-auth) / active / not expired, download and upload left. The answer carries `Acct-Interim-Interval`,
+  `Session-Timeout` (time left), `Mikrotik-Rate-Limit` and the MS-CHAPv2 proof. A wrong user or password always gives the same
+  "Authentication failed".
+* **shared_users**: when the user is online with all its slots used and signs in again successfully, the new login is **accepted**
+  and the **oldest** session is disconnected (User Manager would reject the new one).
+* **Accounting** (`AccountingHandler`): Start / Interim / Stop keep the in-memory `SessionTable` and, with every Interim and Stop,
+  store the bytes since the previous report in the `sessions` row and subtract them from the remaining download / upload of the user's
+  profile (download = Acct-Output-Octets, upload = Acct-Input-Octets, gigawords included). A session that arrives with an Interim only
+  (for example after a restart without a stored row) is created then.
+* **Disconnect** (`DisconnectService`, `SessionTerminator`): Disconnect-Request to the router's CoA port with its CoA secret. A session that was
+  disconnected leaves the online list at once; the router's Stop (or a 5 minute timeout) closes its row and its last bytes are still charged.
+* **Expiry** (`ExpiryMonitor`, every 10 s): sessions whose validity is over or whose download / upload is used up are disconnected.
+* After a restart the sessions still marked active are restored into the list (`SessionRepository::LoadActive`).
+* Call `RadiusService::RoutersChanged()` after a change of the routers table, and `KillUser()` when the panel disables or deletes a user.
+
+**Note, router address `0.0.0.0` (any IP):** libEZRadius drops packets of senders that are not in its RAS list before the callback
+runs, and the list has no wildcard entry. Such a router is stored and cached, but it can not be served until `EZRASList::GetRAS`
+gets a default entry (a few lines in libEZRadius); MikroBase prints a warning for it. Routers with a concrete address work.
 
 ## Code conventions
 

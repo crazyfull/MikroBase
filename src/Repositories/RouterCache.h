@@ -23,6 +23,10 @@ public:
     // The router of this source IP, else the router with address 0.0.0.0, else nullptr.
     std::shared_ptr<const Router> Find(const std::string &sourceIp) const;
 
+    // The router with this id (any address, also 0.0.0.0), or nullptr.
+    std::shared_ptr<const Router> FindById(int64_t id) const;
+    // Every enabled router.
+    std::vector<std::shared_ptr<const Router>> All() const;
     size_t Size() const;
 
 private:

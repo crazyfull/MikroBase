@@ -1,0 +1,47 @@
+#include "SessionTerminator.h"
+
+#include <ctime>
+
+namespace mikrobase {
+
+void SessionTerminator::Kill(OnlineSession &session, const std::string &cause)
+{
+    const int64_t routerId = session.router ? session.router->id : 0;
+    OnlineSession copy;
+    if (!m_context.table.Remove(routerId, session.acctSessionId, &copy))
+        return;     // 'session' is gone now: it must not be used again
+
+    m_context.disconnect.Disconnect(copy);
+    const int64_t until = static_cast<int64_t>(std::time(nullptr)) + m_context.settings.killedKeepSeconds;
+    m_context.table.AddKilled(std::move(copy), cause, until);
+}
+
+bool SessionTerminator::Kill(int64_t routerId, const std::string &acctSessionId, const std::string &cause)
+{
+    OnlineSession *session = m_context.table.Find(routerId, acctSessionId);
+    if (!session)
+        return false;
+    Kill(*session, cause);
+    return true;
+}
+
+size_t SessionTerminator::KillUser(int64_t userId, const std::string &cause)
+{
+    std::vector<OnlineSession *> list = m_context.table.ByUser(userId);
+    std::vector<std::pair<int64_t, std::string>> keys;
+    for (OnlineSession *session : list)
+        keys.emplace_back(session->router ? session->router->id : 0, session->acctSessionId);
+    for (const auto &key : keys)
+        Kill(key.first, key.second, cause);
+    return keys.size();
+}
+
+void SessionTerminator::CloseRow(const OnlineSession &session, const std::string &cause)
+{
+    if (!session.router)
+        return;
+    m_context.sessions.Close(session.router->id, session.acctSessionId, session.downloadTotal, session.uploadTotal, cause,
+                             [](RepositoryResult<int64_t> &&) {});
+}
+
+} // namespace mikrobase

@@ -1,0 +1,56 @@
+#ifndef MIKROBASE_RADIUSCONTEXT_H
+#define MIKROBASE_RADIUSCONTEXT_H
+
+#include <functional>
+#include <memory>
+#include <utility>
+
+#include "DisconnectService.h"
+#include "RadiusSettings.h"
+#include "Repositories/ProfileRepository.h"
+#include "Repositories/RouterRepository.h"
+#include "Repositories/SessionRepository.h"
+#include "Repositories/UserProfileRepository.h"
+#include "Repositories/UserRepository.h"
+#include "SessionTable.h"
+#include "clsEpollReactor.h"
+
+namespace mikrobase {
+
+// What the RADIUS handlers share. The table and the disconnect service belong to the reactor thread; database
+// callbacks run on other threads and come back with Post().
+struct RadiusContext
+{
+    RadiusContext(netrector::EpollReactor *reactorPointer, UserRepository &userRepository, ProfileRepository &profileRepository,
+                  UserProfileRepository &userProfileRepository, SessionRepository &sessionRepository,
+                  RouterRepository &routerRepository, const RadiusSettings &radiusSettings)
+        : reactor(reactorPointer), users(userRepository), profiles(profileRepository), userProfiles(userProfileRepository),
+          sessions(sessionRepository), routers(routerRepository), settings(radiusSettings), disconnect(reactorPointer)
+    {
+    }
+
+    netrector::EpollReactor *reactor;
+    UserRepository &users;
+    ProfileRepository &profiles;
+    UserProfileRepository &userProfiles;
+    SessionRepository &sessions;
+    RouterRepository &routers;
+    RadiusSettings settings;
+    SessionTable table;
+    DisconnectService disconnect;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+
+    // Runs the function on the reactor thread, unless the service was stopped meanwhile. Thread safe.
+    void Post(std::function<void()> function)
+    {
+        std::shared_ptr<bool> token = alive;
+        reactor->post([token, function = std::move(function)] {
+            if (*token)
+                function();
+        });
+    }
+};
+
+} // namespace mikrobase
+
+#endif // MIKROBASE_RADIUSCONTEXT_H

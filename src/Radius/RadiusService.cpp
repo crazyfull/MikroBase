@@ -1,0 +1,114 @@
+#include "RadiusService.h"
+
+#include <cstdio>
+
+namespace mikrobase {
+
+RadiusService::RadiusService(netrector::EpollReactor *reactor, UserRepository &users, ProfileRepository &profiles,
+                             UserProfileRepository &userProfiles, SessionRepository &sessions, RouterRepository &routers,
+                             const RadiusSettings &settings)
+    : m_context(reactor, users, profiles, userProfiles, sessions, routers, settings),
+      m_server(reactor),
+      m_terminator(m_context),
+      m_auth(m_context, m_terminator),
+      m_accounting(m_context, m_terminator),
+      m_monitor(m_context, m_terminator)
+{
+}
+
+RadiusService::~RadiusService()
+{
+    Stop();
+}
+
+bool RadiusService::Start(std::string &error)
+{
+    if (m_started)
+        return true;
+
+    m_server.setAuthenticationPort(m_context.settings.authPort);
+    m_server.setAccountingPort(m_context.settings.acctPort);
+    m_server.setBindAddress(m_context.settings.bindAddress.c_str());
+    m_server.SeRequestCallback(&RadiusService::OnRequest, this);
+    SyncRouters();
+
+    if (!m_server.Start()) {
+        error = "cannot bind the RADIUS ports " + std::to_string(m_context.settings.authPort) + " / " +
+                std::to_string(m_context.settings.acctPort);
+        return false;
+    }
+    m_monitor.Start();
+    m_started = true;
+    RestoreSessions();
+    return true;
+}
+
+void RadiusService::Stop()
+{
+    if (!m_started)
+        return;
+    m_started = false;
+    *m_context.alive = false;       // database callbacks that come later are dropped
+    m_monitor.Stop();
+    m_server.Stop();
+}
+
+void RadiusService::RoutersChanged()
+{
+    m_context.Post([this] { SyncRouters(); });
+}
+
+size_t RadiusService::KillUser(int64_t userId, const std::string &cause)
+{
+    return m_terminator.KillUser(userId, cause);
+}
+
+void RadiusService::SyncRouters()
+{
+    std::set<std::string> wanted;
+    for (const auto &router : m_context.routers.Cache().All()) {
+        if (router->address == Router::AnyAddress) {
+            // libEZRadius drops packets of senders that are not in its RAS list, so a "any address" router
+            // cannot be served until the library gets a default RAS (see README).
+            std::fprintf(stderr, "mikrobase: router '%s' uses 0.0.0.0, which the RADIUS library cannot match yet\n",
+                         router->name.c_str());
+            continue;
+        }
+        if (m_server.RASList()->SetRAS(router->secret.c_str(), router->address.c_str()))
+            wanted.insert(router->address);
+    }
+    for (const std::string &old : m_rasAddresses) {
+        if (!wanted.count(old))
+            m_server.RASList()->removeRASByIP(old.c_str());
+    }
+    m_rasAddresses.swap(wanted);
+}
+
+void RadiusService::RestoreSessions()
+{
+    m_context.sessions.LoadActive([this](RepositoryResult<std::vector<SessionRecord>> &&loaded) {
+        if (!loaded.ok)
+            return;
+        auto records = std::make_shared<std::vector<SessionRecord>>(std::move(loaded.value));
+        m_context.Post([this, records] {
+            for (const SessionRecord &record : *records)
+                m_accounting.Restore(record);
+        });
+    });
+}
+
+void RadiusService::OnRequest(RADIUSPacketTypeCodes type, RadiusPacket &request, EZRadiusClientIdentify &from,
+                              EZRadiusServer *, void *self)
+{
+    RadiusService *service = static_cast<RadiusService *>(self);
+    std::shared_ptr<const Router> router = service->m_context.routers.Cache().Find(from.IPAddressDescription());
+    if (!router)
+        return;
+
+    if (type == ACCESS_REQUEST)
+        service->m_auth.Handle(request, from, router);
+    else if (type == ACCOUNTING_REQUEST)
+        service->m_accounting.Handle(request, from, router);
+}
+
+} // namespace mikrobase
