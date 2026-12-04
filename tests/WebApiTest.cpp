@@ -176,8 +176,8 @@ static void TestServices()
     {
         Client anon{kPanelPort, "mb_owner", ""}, anonPortal = Portal();
         Http page = anon.Get("/");
-        Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "panel page is served");
-        Check(anon.Get("/app.js").status == 200 && anon.Get("/res/style.css").status == 200 && anon.Get("/res/mb.js").status == 200, "panel scripts and styles are served");
+        Check(page.status == 200 && page.raw.find("vue/main.js") != std::string::npos, "panel page is served");
+        Check(anon.Get("/vue/main.js").status == 200 && anon.Get("/vue/app.css").status == 200 && anon.Get("/res/vue.esm-browser.prod.js").status == 200, "panel scripts and styles are served");
         Check(anonPortal.Get("/").status == 200 && anonPortal.Get("/portal.js").status == 200, "portal page is served");
         Check(anon.Get("/nothing.js").status == 404, "unknown file: 404");
         auto refused = [&](const std::string &path) { const int status = anon.Get(path).status; return status == 400 || status == 404; };
@@ -365,7 +365,7 @@ static void TestServices()
     Client shopAdmin{kPanelPort, "mb_owner", admin.cookie, "shop.test", "/manage"};
     Check(shopAdmin.Get("/api/me").status == 401, "sites: a session of another owner is not valid there");
     Http page = shop.Get("/");
-    Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "sites: the panel page is served under its path");
+    Check(page.status == 200 && page.raw.find("vue/main.js") != std::string::npos, "sites: the panel page is served under its path");
     Client shopNoSlash{kPanelPort, "mb_owner", "", "shop.test", ""};
     Check(shopNoSlash.Get("/manage").status == 301, "sites: /manage redirects to /manage/");
 
