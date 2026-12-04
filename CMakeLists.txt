@@ -131,9 +131,11 @@ target_link_libraries(MikroBase PRIVATE MikroBaseCore)
 set_target_properties(MikroBase PROPERTIES OUTPUT_NAME mikrobase)
 # The web UIs are plain files (ui/admin = owner panel, ui/user = user portal), served from the folder next to the
 # executable. They are copied beside the binary after every build.
-add_custom_command(TARGET MikroBase POST_BUILD
+add_custom_target(MikroBaseUi ALL
     COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_FILE_DIR:MikroBase>/ui"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:MikroBase>/ui")
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:MikroBase>/ui"
+    COMMENT "Copying the web UI next to the executable")
+add_dependencies(MikroBaseUi MikroBase)
 if(MIKROBASE_STATIC)
     target_link_options(MikroBase PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

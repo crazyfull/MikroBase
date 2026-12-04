@@ -1,0 +1,78 @@
+import { http } from './http.js'
+
+// ---------- auth ----------
+export const authApi = {
+  async me() {
+    return (await http.get('api/me')).owner
+  },
+  async login(username, password) {
+    return (await http.post('api/login', { username, password })).owner
+  },
+  logout: () => http.post('api/logout'),
+  changePassword: (currentPassword, newPassword) => http.post('api/me/password', { currentPassword, newPassword }),
+}
+
+// ---------- users ----------
+export const usersApi = {
+  /** { total, items: [user + profiles[] + online] } */
+  list: ({ search = '', limit = 50, offset = 0 } = {}) => http.get('api/users', { search, limit, offset }),
+  /** the user with its profiles */
+  get: (id) => http.get(`api/users/${id}`),
+  sessions: (id, limit = 100) => http.get(`api/users/${id}/sessions`, { limit }),
+  create: (body) => http.post('api/users', body),
+  update: (id, body) => http.put(`api/users/${id}`, body),
+  remove: (id) => http.del(`api/users/${id}`),
+  renew: (id, profileId) => http.post(`api/users/${id}/renew`, { profileId }),
+  addProfile: (id, profileId) => http.post(`api/users/${id}/profiles`, { profileId }),
+  removeProfile: (id, userProfileId) => http.del(`api/users/${id}/profiles/${userProfileId}`),
+  disconnect: (id) => http.post(`api/users/${id}/disconnect`),
+}
+
+// ---------- profiles / routers / sessions / stats ----------
+export const profilesApi = {
+  list: () => http.get('api/profiles'),
+  create: (body) => http.post('api/profiles', body),
+  update: (id, body) => http.put(`api/profiles/${id}`, body),
+  remove: (id) => http.del(`api/profiles/${id}`),
+}
+
+export const routersApi = {
+  list: () => http.get('api/routers'),
+  create: (body) => http.post('api/routers', body),
+  update: (id, body) => http.put(`api/routers/${id}`, body),
+  remove: (id) => http.del(`api/routers/${id}`),
+  resetStats: (id) => http.post(`api/routers/${id}/reset-stats`),
+}
+
+export const sessionsApi = {
+  online: (limit = 1000) => http.get('api/sessions/online', { limit }),
+  disconnect: (id) => http.post(`api/sessions/${id}/disconnect`),
+}
+
+export const statsApi = {
+  get: () => http.get('api/stats'),
+}
+
+// ---------- owners (main owner) ----------
+export const ownersApi = {
+  list: () => http.get('api/owners'),
+  create: (body) => http.post('api/owners', body),
+  update: (id, body) => http.put(`api/owners/${id}`, body),
+  remove: (id) => http.del(`api/owners/${id}`),
+  setPassword: (id, newPassword) => http.post(`api/owners/${id}/password`, { newPassword }),
+  sites: (id) => http.get(`api/owners/${id}/sites`),
+  saveSites: (id, body) => http.put(`api/owners/${id}/sites`, body),
+}
+
+// ---------- settings ----------
+export const settingsApi = {
+  mySites: () => http.get('api/me/sites'),
+  saveMySites: (body) => http.put('api/me/sites', body),
+  get: () => http.get('api/settings'), // main owner
+  save: (body) => http.put('api/settings', body),
+  database: () => http.get('api/system/database'),
+  switchDatabase: (body) => http.post('api/system/database', body),
+  https: () => http.get('api/system/https'),
+  saveHttps: (body) => http.put('api/system/https', body),
+  restart: () => http.post('api/system/restart'),
+}
