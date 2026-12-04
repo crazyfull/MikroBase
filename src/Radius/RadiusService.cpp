@@ -23,6 +23,8 @@ bool RadiusService::Start(std::string &error)
 {
     if (m_started)
         return true;
+    if (!*m_context.alive)
+        m_context.alive = std::make_shared<bool>(true);    // after a Stop(): late callbacks of the old run stay dropped
 
     m_server.setAuthenticationPort(m_context.settings.authPort);
     m_server.setAccountingPort(m_context.settings.acctPort);

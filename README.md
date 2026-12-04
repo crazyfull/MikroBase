@@ -16,7 +16,7 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 | 1 | Database Abstraction Layer (SQLite / PostgreSQL), worker pool + queue | done |
 | 2 | Schema, migrations, seed and repositories (owners, users, routers, profiles, ...) | done |
 | 3 | RADIUS: Auth, Accounting, CoA / Disconnect, online session list | done |
-| 4 | Web API on RizWEB, owner panel, user portal, start-up config file, `main` wiring | done (4a-e); database switch SQLite -> PostgreSQL from the panel: next |
+| 4 | Web API on RizWEB, owner panel, user portal, start-up config file, `main` wiring | done (4a-g) |
 
 ## Build
 
@@ -112,6 +112,7 @@ servers are in the settings table (Settings page, main owner only; restart to ap
   name, and a sign-in on one owner's address is not valid on another's (cookies are also limited to the path). Point the DNS
   record of the domain to the server; for HTTPS put a reverse proxy in front (or use `web.https_port`).
 * User portal: the customer signs in with username and password and sees time and download / upload left, sessions, and can change the password.
+* Settings -> Database (main owner): switch between SQLite and PostgreSQL. The target is opened, must be empty, all tables are copied with their ids, `mikrobase.conf` is rewritten and MikroBase restarts on the new database (RADIUS is paused meanwhile; the old database is left as a backup). Needs the start-up file to be writable.
 * Disabling an owner removes its routers from RADIUS, disconnects its online users and ends every sign-in of it and of its users.
 * Everything the UI does is a JSON API under `/api/...` (`{ok, data}` / `{ok:false, error}`), see the controllers in `src/Web`.
 * The UI in `ui/` is plain JavaScript, compiled into the executable by `scripts/EmbedAssets.py` (no files next to the binary).

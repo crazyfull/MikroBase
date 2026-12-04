@@ -63,6 +63,11 @@ bool ApiRouter::Dispatch(const Site &site, const std::string &path, rizweb::HTTP
     if (!found)
         return false;
 
+    if (m_maintenance && m_maintenance->load() && req.method() != rizweb::HTTPMethod::Get && found->access != Access::Public) {
+        Reject(res, 503, "MikroBase is switching its database, try again in a minute");
+        return true;
+    }
+
     const std::string token = rizweb::HTTPCookie::value(req.headerField("Cookie"), m_cookieName);
     std::optional<WebSession> session;
     if (!token.empty())

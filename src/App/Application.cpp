@@ -4,12 +4,15 @@
 #include <chrono>
 #include <csignal>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <thread>
+#include <unistd.h>
 
 #include "Core/BuildInfo.h"
 #include "Core/StartupConfig.h"
@@ -25,6 +28,7 @@
 #include "Schema/DatabaseSeeder.h"
 #include "Schema/SchemaMigrator.h"
 #include "Schema/SettingKeys.h"
+#include "Web/SystemControl.h"
 #include "Web/UiAssets.h"
 #include "Web/WebServices.h"
 #include "clsEpollReactor.h"
@@ -34,6 +38,7 @@ namespace mikrobase {
 namespace {
 
 std::atomic<bool> g_stop{false};
+std::atomic<bool> g_restart{false};
 
 void OnSignal(int) { g_stop = true; }
 
@@ -62,6 +67,51 @@ int IntSetting(const std::map<std::string, std::string> &values, const char *key
     long number = std::strtol(it->second.c_str(), &end, 10);
     return (it->second.empty() || *end != '\0') ? fallback : static_cast<int>(number);
 }
+
+// What the web API may ask of the process: the database switch needs RADIUS stopped, the new configuration
+// written and a clean restart.
+class ProcessControl : public SystemControl
+{
+public:
+    ProcessControl(Database &database, StartupConfig &config, std::string configPath, std::function<void(std::function<void()>)> onReactor,
+                   std::function<void()> stopRadius, std::function<bool(std::string &)> startRadius)
+        : m_database(database), m_config(config), m_configPath(std::move(configPath)), m_onReactor(std::move(onReactor)),
+          m_stopRadius(std::move(stopRadius)), m_startRadius(std::move(startRadius))
+    {
+    }
+
+    Database &CurrentDatabase() override { return m_database; }
+    const StartupConfig &Config() const override { return m_config; }
+    bool SaveConfig(const StartupConfig &config, std::string &error) override
+    {
+        if (!config.Save(m_configPath, error))
+            return false;
+        m_config = config;
+        return true;
+    }
+    void Quiesce() override { m_onReactor(m_stopRadius); }
+    void Resume() override
+    {
+        m_onReactor([this] {
+            std::string error;
+            if (!m_startRadius(error))
+                std::fprintf(stderr, "cannot start RADIUS again: %s\n", error.c_str());
+        });
+    }
+    void Restart() override
+    {
+        g_restart = true;
+        g_stop = true;
+    }
+
+private:
+    Database &m_database;
+    StartupConfig &m_config;
+    std::string m_configPath;
+    std::function<void(std::function<void()>)> m_onReactor;
+    std::function<void()> m_stopRadius;
+    std::function<bool(std::string &)> m_startRadius;
+};
 
 } // namespace
 
@@ -156,6 +206,7 @@ int Application::Main(int argc, char **argv)
     });
 
     int exitCode = 0;
+    std::unique_ptr<ProcessControl> control;
     std::unique_ptr<WebContext> context;
     std::unique_ptr<WebServices> web;
     AssetBundle panelAssets, portalAssets;
@@ -166,6 +217,10 @@ int Application::Main(int argc, char **argv)
         RegisterPanelAssets(panelAssets);
         RegisterPortalAssets(portalAssets);
         context = std::make_unique<WebContext>(owners, users, profiles, userProfiles, sessions, routers, settings, radius.get());
+        control = std::make_unique<ProcessControl>(database, config, configPath, onReactor,
+                                                   [&] { radius->Stop(); },
+                                                   [&](std::string &err) { return radius->Start(err); });
+        context->system = control.get();
 
         WebApp::Options webOptions;
         webOptions.listenIp = config.listenIp;
@@ -208,7 +263,17 @@ int Application::Main(int argc, char **argv)
     reactor.wake();
     reactorThread.join();
     radius.reset();
+    web.reset();
+    context.reset();
+    control.reset();
     database.Close();
+    if (g_restart && exitCode == 0) {
+        std::printf("restarting...\n");
+        std::fflush(stdout);
+        execv("/proc/self/exe", argv);
+        std::fprintf(stderr, "cannot restart: %s (start MikroBase again by hand)\n", std::strerror(errno));
+        return 1;
+    }
     return exitCode;
 }
 

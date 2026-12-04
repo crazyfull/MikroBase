@@ -423,6 +423,31 @@
       try { await api('PUT', '/api/settings', body); toast('Saved. Restart MikroBase to apply the ports.', 'success'); } catch (e) { fail(e); }
     });
     content.appendChild(card('Settings', [], form));
+
+    // the database: copy everything into another one and continue there
+    const db = await api('GET', '/api/system/database');
+    const type = h('select', { id: 'dbType', class: 'form-control' }, h('option', { value: 'sqlite' }, 'SQLite (a file)'), h('option', { value: 'postgres' }, 'PostgreSQL'));
+    const target = h('input', { id: 'dbTarget', class: 'form-control' });
+    const hint = h('small', { class: 'text-muted' });
+    const sync = () => {
+      const pg = type.value === 'postgres';
+      target.placeholder = pg ? 'host=127.0.0.1 port=5432 dbname=mikrobase user=mikrobase password=...' : 'mikrobase.db';
+      hint.textContent = pg ? 'The database must exist and be empty. The connection to PostgreSQL is not encrypted: use it on a trusted network.' : 'Path of the new file (it must not hold MikroBase data yet).';
+    };
+    type.addEventListener('change', sync); sync();
+    const go = h('button', { class: 'btn btn-warning', type: 'button' }, 'Copy the data and switch');
+    go.addEventListener('click', async () => {
+      if (!target.value.trim()) { toast('Enter the target', 'error'); return; }
+      if (!(await confirmBox('Switch database', 'All data is copied to the new database, then MikroBase restarts on it. RADIUS is paused meanwhile. The current database stays untouched as a backup.', 'Switch', false))) return;
+      go.disabled = true;
+      try {
+        await api('POST', '/api/system/database', type.value === 'postgres' ? { type: 'postgres', connection: target.value.trim() } : { type: 'sqlite', sqlitePath: target.value.trim() });
+        toast('Done. MikroBase is restarting, sign in again in a few seconds.', 'success');
+        setTimeout(() => location.reload(), 4000);
+      } catch (e) { go.disabled = false; fail(e); }
+    });
+    content.appendChild(card('Database', [], h('p', null, 'Now using: ', h('strong', null, db.type === 'postgres' ? 'PostgreSQL (' + db.postgresHost + ')' : 'SQLite (' + db.sqlitePath + ')')),
+      h('div', { class: 'forms-sample col-lg-8 px-0' }, h('div', { class: 'form-group mb-3' }, h('label', { class: 'form-label' }, 'Switch to'), type), h('div', { class: 'form-group mb-3' }, h('label', { class: 'form-label' }, 'SQLite file or PostgreSQL connection'), target), hint, h('div', { class: 'mt-3' }, go))));
   };
 
   // ------------------------------------------------------------------ addresses of the panels

@@ -12,8 +12,13 @@ WebServices::WebServices(WebContext &context, const WebApp::Options &options)
       m_sessions(context),
       m_stats(context),
       m_settings(context),
+      m_system(context),
       m_portalController(context)
 {
+    if (context.system) {
+        m_app.PanelRouter().SetMaintenanceFlag(&context.system->maintenance);
+        m_app.PortalRouter().SetMaintenanceFlag(&context.system->maintenance);
+    }
     ApiRouter &panel = m_app.PanelRouter();
     m_ownerAuth.Register(panel);
     m_owners.Register(panel);
@@ -23,6 +28,7 @@ WebServices::WebServices(WebContext &context, const WebApp::Options &options)
     m_sessions.Register(panel);
     m_stats.Register(panel);
     m_settings.Register(panel);
+    m_system.Register(panel);
     m_portalController.Register(m_app.PortalRouter());
 }
 

@@ -11,6 +11,7 @@
 #include "SessionController.h"
 #include "SettingsController.h"
 #include "StatsController.h"
+#include "SystemController.h"
 #include "UserController.h"
 #include "WebApp.h"
 #include "WebContext.h"
@@ -43,6 +44,7 @@ private:
     SessionController m_sessions;
     StatsController m_stats;
     SettingsController m_settings;
+    SystemController m_system;
     PortalController m_portalController;
 };
 

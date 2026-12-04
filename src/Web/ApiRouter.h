@@ -1,6 +1,7 @@
 #ifndef MIKROBASE_APIROUTER_H
 #define MIKROBASE_APIROUTER_H
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string>
@@ -46,6 +47,9 @@ public:
     void Put(const std::string &pattern, Access access, Handler handler) { Add(rizweb::HTTPMethod::Put, pattern, access, std::move(handler)); }
     void Delete(const std::string &pattern, Access access, Handler handler) { Add(rizweb::HTTPMethod::Delete, pattern, access, std::move(handler)); }
 
+    // While *flag is true, requests that change data are answered with 503.
+    void SetMaintenanceFlag(const std::atomic<bool> *flag) { m_maintenance = flag; }
+
     // path: the URL path without the site prefix ("/api/users/5"). False: no route (the caller answers 404).
     bool Dispatch(const Site &site, const std::string &path, rizweb::HTTPClient &client, rizweb::HTTPRequest &req,
                   rizweb::HTTPResponse &res);
@@ -66,6 +70,7 @@ private:
     TokenStore &m_tokens;
     std::string m_cookieName;
     bool m_secureCookie;
+    const std::atomic<bool> *m_maintenance = nullptr;
     std::vector<Route> m_routes;
 };
 
