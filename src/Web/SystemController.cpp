@@ -1,11 +1,16 @@
 #include "SystemController.h"
 
 #include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <thread>
 
 #include "App/DatabaseCopier.h"
 #include "InputReader.h"
 #include "Schema/SchemaMigrator.h"
+#include "Schema/SettingKeys.h"
 
 namespace mikrobase {
 
@@ -41,6 +46,130 @@ void SystemController::Register(ApiRouter &router)
     });
 
     router.Post("/api/system/database", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &c) { Switch(c); });
+    router.Get("/api/system/https", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &c) { GetHttps(c); });
+    router.Put("/api/system/https", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &c) { PutHttps(c); });
+    router.Post("/api/system/restart", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &call) {
+        if (!m_context.system) {
+            call->Fail(503, "Not available");
+            return;
+        }
+        SystemControl *system = m_context.system;
+        call->Ok(JsonValue::MakeObject());
+        std::thread([system] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            system->Restart();
+        }).detach();
+    });
+}
+
+void SystemController::GetHttps(const std::shared_ptr<ApiCall> &call)
+{
+    if (!m_context.system) {
+        call->Fail(503, "Not available");
+        return;
+    }
+    const StartupConfig &config = m_context.system->Config();
+    JsonValue data = JsonValue::MakeObject();
+    data.Set("enabled", config.httpsEnabled);
+    data.Set("port", static_cast<int64_t>(config.httpsPort));
+    data.Set("forceHttps", config.forceHttps);
+    data.Set("mode", config.tlsCert.empty() ? "selfsigned" : "custom");
+    data.Set("certPath", config.tlsCert);
+    data.Set("keyPath", config.tlsKey);
+    call->Ok(std::move(data));
+}
+
+void SystemController::PutHttps(const std::shared_ptr<ApiCall> &call)
+{
+    SystemControl *system = m_context.system;
+    if (!system) {
+        call->Fail(503, "Not available");
+        return;
+    }
+    StartupConfig target = system->Config();
+    InputReader in(call->body);
+    target.httpsEnabled = in.OptionalBool("enabled", target.httpsEnabled);
+    target.forceHttps = in.OptionalBool("forceHttps", target.forceHttps);
+    const std::string mode = in.OptionalString("mode", target.tlsCert.empty() ? "selfsigned" : "custom", 16);
+    const std::string certPath = in.OptionalString("certPath", target.tlsCert, 512);
+    const std::string keyPath = in.OptionalString("keyPath", target.tlsKey, 512);
+    const std::string certPem = in.OptionalString("certPem", std::string(), 64 * 1024);
+    const std::string keyPem = in.OptionalString("keyPem", std::string(), 64 * 1024);
+    int64_t port = in.OptionalInt("port", static_cast<int64_t>(target.httpsPort), 1, 65535);
+    if (!in.Ok()) {
+        call->Fail(400, in.Error());
+        return;
+    }
+    target.httpsPort = static_cast<unsigned>(port);
+    if (target.forceHttps && !target.httpsEnabled) {
+        call->Fail(400, "Force HTTPS needs HTTPS to be enabled");
+        return;
+    }
+
+    if (mode == "selfsigned") {
+        target.tlsCert.clear();
+        target.tlsKey.clear();
+    } else if (mode == "custom") {
+        std::string cert = certPath, key = keyPath;
+        if (!certPem.empty() || !keyPem.empty()) {
+            if (certPem.find("-----BEGIN CERTIFICATE-----") == std::string::npos || keyPem.find("-----BEGIN") == std::string::npos ||
+                keyPem.find("PRIVATE KEY-----") == std::string::npos) {
+                call->Fail(400, "The pasted certificate and private key must both be PEM text");
+                return;
+            }
+            const std::string dir = system->ConfigDirectory() + "/tls";
+            mkdir(dir.c_str(), 0700);
+            cert = dir + "/cert.pem";
+            key = dir + "/key.pem";
+            auto write = [](const std::string &path, const std::string &text, mode_t perm) {
+                const std::string tmp = path + ".tmp";
+                {
+                    std::ofstream file(tmp, std::ios::trunc);
+                    if (!file)
+                        return false;
+                    chmod(tmp.c_str(), perm);
+                    file << text;
+                    if (!file.good())
+                        return false;
+                }
+                return std::rename(tmp.c_str(), path.c_str()) == 0;
+            };
+            if (!write(cert, certPem, 0644) || !write(key, keyPem, 0600)) {
+                call->Fail(500, "Cannot store the certificate below " + dir);
+                return;
+            }
+        } else {
+            if (cert.empty() || key.empty()) {
+                call->Fail(400, "Give the certificate and the private key (paths or pasted text)");
+                return;
+            }
+            if (access(cert.c_str(), R_OK) != 0 || access(key.c_str(), R_OK) != 0) {
+                call->Fail(400, "The certificate or key file cannot be read by MikroBase");
+                return;
+            }
+        }
+        target.tlsCert = cert;
+        target.tlsKey = key;
+    } else {
+        call->Fail(400, "mode must be selfsigned or custom");
+        return;
+    }
+
+    // the plain web port must not be the same
+    m_context.settings.Get(SettingKeys::WebPort, [this, call, system, target](RepositoryResult<std::optional<std::string>> &&web) {
+        if (web.ok && web.value && target.httpsEnabled && std::to_string(target.httpsPort) == *web.value) {
+            call->Fail(400, "The HTTPS port must differ from the HTTP port");
+            return;
+        }
+        std::string error;
+        if (!system->SaveConfig(target, error)) {
+            call->Fail(500, "Cannot write the configuration file: " + error);
+            return;
+        }
+        JsonValue data = JsonValue::MakeObject();
+        data.Set("restartRequired", true);
+        call->Ok(std::move(data));
+    });
 }
 
 void SystemController::Switch(const std::shared_ptr<ApiCall> &call)

@@ -68,6 +68,7 @@ jobs:
           name="mikrobase-${{ matrix.arch }}-linux"
           mkdir -p "dist/$name"
           cp build/mikrobase README.md "dist/$name/"
+          cp -r ui "dist/$name/ui"      # the web UIs are plain files next to the binary (editable)
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 

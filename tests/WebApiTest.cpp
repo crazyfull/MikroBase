@@ -14,7 +14,7 @@
 #include "Json/JsonParser.h"
 #include "Schema/DatabaseSeeder.h"
 #include "Schema/SchemaMigrator.h"
-#include "Web/UiAssets.h"
+#include "Web/UiFolder.h"
 #include "Web/WebServices.h"
 
 using namespace mikrobase;
@@ -166,11 +166,8 @@ static void TestServices()
     options.httpPort = kPanelPort;
     context.RefreshSites();
     WebServices services(context, options);
-    AssetBundle panelAssets, portalAssets;
-    RegisterPanelAssets(panelAssets);
-    RegisterPortalAssets(portalAssets);
-    services.ServePanelAssets(panelAssets);
-    services.ServePortalAssets(portalAssets);
+    services.SetPanelFolder(UiFolder(std::string(MIKROBASE_UI_DIR) + "/admin"));
+    services.SetPortalFolder(UiFolder(std::string(MIKROBASE_UI_DIR) + "/user"));
     Check(services.Start(error), "web servers started: " + error);
 
     Client admin{kPanelPort, "mb_owner", ""};
@@ -183,6 +180,9 @@ static void TestServices()
         Check(anon.Get("/app.js").status == 200 && anon.Get("/res/style.css").status == 200 && anon.Get("/res/mb.js").status == 200, "panel scripts and styles are served");
         Check(anonPortal.Get("/").status == 200 && anonPortal.Get("/portal.js").status == 200, "portal page is served");
         Check(anon.Get("/nothing.js").status == 404, "unknown file: 404");
+        auto refused = [&](const std::string &path) { const int status = anon.Get(path).status; return status == 400 || status == 404; };
+        Check(refused("/../CMakeLists.txt") && refused("/res/../../CMakeLists.txt") && refused("/%2e%2e/CMakeLists.txt") && refused("/.git/config"),
+              "the UI folder cannot be left (path traversal)");
     }
 
     // ---- owner sign-in

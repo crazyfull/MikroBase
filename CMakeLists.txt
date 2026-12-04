@@ -118,23 +118,7 @@ target_link_libraries(MikroBaseDrivers INTERFACE
 file(GLOB_RECURSE MIKROBASE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(FILTER MIKROBASE_SOURCES EXCLUDE REGEX "/src/main\\.cpp$")
 
-# The web UI (ui/) is compiled into the executable
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-file(GLOB_RECURSE MIKROBASE_UI_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/*")
-set(MIKROBASE_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ui")
-set(MIKROBASE_PANEL_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/PanelAssets.cpp")
-set(MIKROBASE_PORTAL_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/PortalAssets.cpp")
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
-add_custom_command(OUTPUT "${MIKROBASE_PANEL_CPP}"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" "${MIKROBASE_PANEL_CPP}"
-            RegisterPanelAssets "/res=${MIKROBASE_UI_DIR}/shared/res" "/=${MIKROBASE_UI_DIR}/panel"
-    DEPENDS ${MIKROBASE_UI_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" VERBATIM)
-add_custom_command(OUTPUT "${MIKROBASE_PORTAL_CPP}"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" "${MIKROBASE_PORTAL_CPP}"
-            RegisterPortalAssets "/res=${MIKROBASE_UI_DIR}/shared/res" "/=${MIKROBASE_UI_DIR}/portal"
-    DEPENDS ${MIKROBASE_UI_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" VERBATIM)
-
-add_library(MikroBaseCore STATIC ${MIKROBASE_SOURCES} "${MIKROBASE_PANEL_CPP}" "${MIKROBASE_PORTAL_CPP}")
+add_library(MikroBaseCore STATIC ${MIKROBASE_SOURCES})
 target_include_directories(MikroBaseCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(MikroBaseCore SYSTEM PUBLIC "${MIKROBASE_BORINGSSL_DIR}/include")
 target_link_libraries(MikroBaseCore PUBLIC MikroBaseDrivers EZRadius RizWEB netRector
@@ -145,6 +129,11 @@ target_compile_options(MikroBaseCore PRIVATE -Wall -Wextra -Wno-maybe-uninitiali
 add_executable(MikroBase src/main.cpp)
 target_link_libraries(MikroBase PRIVATE MikroBaseCore)
 set_target_properties(MikroBase PROPERTIES OUTPUT_NAME mikrobase)
+# The web UIs are plain files (ui/admin = owner panel, ui/user = user portal), served from the folder next to the
+# executable. They are copied beside the binary after every build.
+add_custom_command(TARGET MikroBase POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_FILE_DIR:MikroBase>/ui"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/ui" "$<TARGET_FILE_DIR:MikroBase>/ui")
 if(MIKROBASE_STATIC)
     target_link_options(MikroBase PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

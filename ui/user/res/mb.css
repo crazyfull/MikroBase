@@ -1,0 +1,31 @@
+/* Small additions to the theme (style.css): toasts, modals, login card, helpers. No inline styles are used anywhere (CSP). */
+.ltr { direction: ltr; unicode-bidi: plaintext; }
+.cursor-pointer { cursor: pointer; }
+.toast-host { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
+.toast-item { pointer-events: auto; cursor: pointer; padding: 10px 14px; border-radius: 8px; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 14px; }
+.toast-success { background: #198754; } .toast-error { background: #dc3545; } .toast-info { background: #0d6efd; } .toast-warning { background: #b8860b; }
+.mb-backdrop { position: fixed; inset: 0; z-index: 1050; background: rgba(0,0,0,.6); }
+.mb-modal { position: fixed; inset: 0; z-index: 1055; overflow-y: auto; display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; }
+.mb-modal .modal-dialog { width: 100%; max-width: 520px; margin: 0; }
+.mb-modal .modal-content { background: #191c24; border-radius: 10px; }
+.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.login-card { width: 100%; max-width: 380px; }
+.stat-num { font-size: 28px; font-weight: 600; line-height: 1.1; }
+.stat-label { font-size: 12px; color: #9ca3af; }
+.bar-track { height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; margin: 4px 0; }
+.bar-fill { height: 100%; border-radius: 4px; background: #6366f1; min-width: 2px; }
+.bar-fill.warn { background: #f59e0b; } .bar-fill.low { background: #ef4444; }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.name-online { color: #10b981; } .name-disabled { opacity: .55; font-style: italic; } .name-expired { color: #ef4444; }
+.nav-link.cursor-pointer { cursor: pointer; }
+.table td, .table th { vertical-align: middle; }
+.k-label { color: #9ca3af; font-size: 12px; }
+.empty-row { text-align: center; color: #9ca3af; padding: 24px 0; }
+.sidebar-offcanvas { transition: none; }
+@media (max-width: 991px) { .sidebar-offcanvas.active { box-shadow: 0 0 14px 6px #0000006e; } }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.card-title { text-transform: none; }
+.navbar .nav-link { white-space: nowrap; }
+.navbar-nav-right { gap: 18px; align-items: center; }
+select.form-control, select.form-select { border: 1px solid rgba(255,255,255,.15); background: #1a1d28; color: #e5e7eb; padding: 10px 12px; }

@@ -28,8 +28,8 @@ public:
     WebServices(WebContext &context, const WebApp::Options &options);
 
     // The bundles are optional (without them only the API answers). They must outlive the services.
-    void ServePanelAssets(const AssetBundle &bundle) { m_app.ServePanelAssets(bundle); }
-    void ServePortalAssets(const AssetBundle &bundle) { m_app.ServePortalAssets(bundle); }
+    void SetPanelFolder(const UiFolder &folder) { m_app.SetPanelFolder(folder); }
+    void SetPortalFolder(const UiFolder &folder) { m_app.SetPortalFolder(folder); }
 
     bool Start(std::string &error) { return m_app.Start(error); }
     void Stop() { m_app.Stop(); }

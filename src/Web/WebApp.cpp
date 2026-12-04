@@ -44,7 +44,7 @@ WebApp::WebApp(const Options &options, const SiteTable &sites, TokenStore &owner
     settings.maxBodyBytes = 64 * 1024;      // API bodies are small
     settings.workerThreads = 1;
     settings.maxRequestsPerSecondPerIp = 0;
-    settings.contentSecurityPolicy = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
+    settings.contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'";
     settings.hstsSeconds = options.httpsPort != 0 ? 15552000 : 0;
 
     rizweb::RouteHandler handler = [this](rizweb::HTTPClient &client, rizweb::HTTPRequest &req, rizweb::HTTPResponse &res) {
@@ -57,23 +57,35 @@ WebApp::WebApp(const Options &options, const SiteTable &sites, TokenStore &owner
     m_web.del("/*", handler);
 }
 
-void WebApp::ServeAsset(const AssetBundle *assets, const std::string &path, rizweb::HTTPResponse &res)
+void WebApp::ServeFile(const UiFolder &folder, const std::string &path, rizweb::HTTPResponse &res)
 {
-    const AssetBundle::Asset *asset = assets ? assets->Find(path == "/" ? "/index.html" : path) : nullptr;
-    if (!asset) {
+    UiFolder::File file;
+    if (!folder.Read(path, file)) {
         res.notFound();
         return;
     }
-    res.setContentType(asset->mimeType);
-    res.setHeaderField("Cache-Control", (path == "/" || path == "/index.html") ? "no-cache" : "public, max-age=300");
+    res.setContentType(file.mimeType);
+    // the files are edited on disk: always ask again
+    res.setHeaderField("Cache-Control", "no-cache");
     if (!res.isHeadRequest())
-        res.write(reinterpret_cast<const char *>(asset->data), asset->size);
+        res.write(file.content.data(), file.content.size());
     res.flush(200);
 }
 
 void WebApp::Handle(rizweb::HTTPClient &client, rizweb::HTTPRequest &req, rizweb::HTTPResponse &res)
 {
     const std::string &urlPath = req.urlPath();
+    // the plain port only sends people to HTTPS (the HTTPS port is told by the local port of the connection)
+    if (m_options.forceHttps && m_options.httpsPort != 0 && client.getLocalPort() != m_options.httpsPort) {
+        const std::string *hostHeader = req.headerField("Host");
+        std::string host = HostName(hostHeader);
+        if (host.find(':') != std::string::npos)
+            host = "[" + host + "]";
+        if (host.empty())
+            host = "localhost";
+        res.redirect("https://" + host + (m_options.httpsPort == 443 ? std::string() : ":" + std::to_string(m_options.httpsPort)) + urlPath + (req.queryString().empty() ? std::string() : "?" + req.queryString()), 308);
+        return;
+    }
     const SiteTable::Match site = m_sites.Resolve(HostName(req.headerField("Host")), urlPath);
     const bool portal = site.kind == SiteTable::Kind::Portal;
 
@@ -98,7 +110,7 @@ void WebApp::Handle(rizweb::HTTPClient &client, rizweb::HTTPRequest &req, rizweb
         res.notFound();
         return;
     }
-    ServeAsset(portal ? m_portalAssets : m_panelAssets, rest, res);
+    ServeFile(portal ? m_portalFolder : m_panelFolder, rest, res);
 }
 
 bool WebApp::Start(std::string &error)

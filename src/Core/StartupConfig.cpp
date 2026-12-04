@@ -38,6 +38,7 @@ bool StartupConfig::Load(const std::string &path, std::string &error)
         return true;
     std::string line;
     int lineNumber = 0;
+    bool sawPort = false, sawEnabled = false;
     while (std::getline(file, line)) {
         ++lineNumber;
         line = Trim(line);
@@ -75,12 +76,24 @@ bool StartupConfig::Load(const std::string &path, std::string &error)
                 error = path + ":" + std::to_string(lineNumber) + ": invalid port";
                 return false;
             }
-            httpsPort = port;
+            httpsPort = port == 0 ? 8443 : port;
+            sawPort = port != 0;
+        } else if (key == "web.https_enabled") {
+            httpsEnabled = value == "true" || value == "1" || value == "yes";
+            sawEnabled = true;
+        } else if (key == "web.force_https") {
+            forceHttps = value == "true" || value == "1" || value == "yes";
+        } else if (key == "ui.admin_dir") {
+            uiAdminDir = value;
+        } else if (key == "ui.user_dir") {
+            uiUserDir = value;
         } else {
             error = path + ":" + std::to_string(lineNumber) + ": unknown key '" + key + "'";
             return false;
         }
     }
+    if (!sawEnabled && sawPort)       // an older file: a port meant "on"
+        httpsEnabled = true;
     return true;
 }
 
@@ -92,9 +105,13 @@ bool StartupConfig::Save(const std::string &path, std::string &error) const
         << "db.sqlite_path = " << database.sqlitePath << "\n"
         << "db.postgres = " << database.postgresConnectionString << "\n"
         << "listen = " << listenIp << "\n"
+        << "web.https_enabled = " << (httpsEnabled ? "true" : "false") << "\n"
         << "web.https_port = " << httpsPort << "\n"
+        << "web.force_https = " << (forceHttps ? "true" : "false") << "\n"
         << "tls.cert = " << tlsCert << "\n"
-        << "tls.key = " << tlsKey << "\n";
+        << "tls.key = " << tlsKey << "\n"
+        << "ui.admin_dir = " << uiAdminDir << "\n"
+        << "ui.user_dir = " << uiUserDir << "\n";
     // the file may hold a database password: owner only, written through a temporary file
     const std::string tmp = path + ".tmp";
     {

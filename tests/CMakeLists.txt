@@ -32,6 +32,7 @@ add_test(NAME RadiusTest COMMAND RadiusTest)
 
 add_executable(WebApiTest WebApiTest.cpp)
 target_link_libraries(WebApiTest PRIVATE MikroBaseCore)
+target_compile_definitions(WebApiTest PRIVATE MIKROBASE_UI_DIR="${CMAKE_SOURCE_DIR}/ui")
 if(MIKROBASE_STATIC)
     target_link_options(WebApiTest PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

@@ -14,14 +14,22 @@ namespace mikrobase {
 //   db.sqlite_path = mikrobase.db
 //   db.postgres = host=127.0.0.1 port=5432 dbname=mikrobase user=mikrobase password=...
 //   listen = 0.0.0.0
-//   web.https_port = 0                  # the web server over HTTPS as well (0 = off)
+//   web.https_enabled = false           # the web server over HTTPS as well
+//   web.https_port = 8443
+//   web.force_https = false             # the plain HTTP port only redirects to HTTPS
 //   tls.cert = /path/cert.pem           # empty: a self-signed certificate is made
 //   tls.key = /path/key.pem
+//   ui.admin_dir = /opt/mikrobase/ui/admin   # empty: "ui/admin" next to the executable
+//   ui.user_dir = /opt/mikrobase/ui/user
 struct StartupConfig
 {
     DatabaseConfig database;
     std::string listenIp = "0.0.0.0";
-    unsigned httpsPort = 0;
+    bool httpsEnabled = false;
+    unsigned httpsPort = 8443;
+    bool forceHttps = false;
+    std::string uiAdminDir;
+    std::string uiUserDir;
     std::string tlsCert;
     std::string tlsKey;
 

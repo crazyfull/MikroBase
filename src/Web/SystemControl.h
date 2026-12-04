@@ -17,6 +17,8 @@ public:
 
     virtual Database &CurrentDatabase() = 0;
     virtual const StartupConfig &Config() const = 0;
+    // The folder of the configuration file (certificates pasted in the panel are stored below it).
+    virtual std::string ConfigDirectory() const = 0;
     // Writes the start-up configuration file.
     virtual bool SaveConfig(const StartupConfig &config, std::string &error) = 0;
     // Stops RADIUS (no more writes of accounting) / starts it again. Blocking; not from the reactor thread.

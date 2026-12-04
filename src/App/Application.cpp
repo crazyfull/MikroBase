@@ -29,7 +29,7 @@
 #include "Schema/SchemaMigrator.h"
 #include "Schema/SettingKeys.h"
 #include "Web/SystemControl.h"
-#include "Web/UiAssets.h"
+#include "Web/UiFolder.h"
 #include "Web/WebServices.h"
 #include "clsEpollReactor.h"
 
@@ -45,7 +45,12 @@ void OnSignal(int) { g_stop = true; }
 void PrintUsage()
 {
     std::printf("usage: mikrobase [--config <file>] [--version] [--help]\n"
-                "  --config  start-up configuration (default: mikrobase.conf; missing file = defaults)\n");
+                "                 [--sites] [--reset-sites [owner]] [--reset-https]\n"
+                "  --config        start-up configuration (default: mikrobase.conf; missing file = defaults)\n"
+                "  --sites         print the panel / portal address (host and path) of every owner and exit\n"
+                "  --reset-sites   clear the domain and path of every owner (or only of the named owner) and exit;\n"
+                "                  the panel is then at /  and the portal at /portal  of the server address\n"
+                "  --reset-https   turn HTTPS and the forced redirect off in the configuration file and exit\n");
 }
 
 // Waits for a repository call from startup code (never from a reactor thread).
@@ -82,6 +87,11 @@ public:
 
     Database &CurrentDatabase() override { return m_database; }
     const StartupConfig &Config() const override { return m_config; }
+    std::string ConfigDirectory() const override
+    {
+        const size_t slash = m_configPath.rfind('/');
+        return slash == std::string::npos ? std::string(".") : m_configPath.substr(0, slash);
+    }
     bool SaveConfig(const StartupConfig &config, std::string &error) override
     {
         if (!config.Save(m_configPath, error))
@@ -113,11 +123,47 @@ private:
     std::function<bool(std::string &)> m_startRadius;
 };
 
+int RunSitesCommand(OwnerRepository &owners, bool reset, const std::string &only)
+{
+    auto listed = Await<std::vector<Owner>>([&](RepositoryCallback<std::vector<Owner>> cb) { owners.List(std::move(cb)); });
+    if (!listed.ok) {
+        std::fprintf(stderr, "cannot read the owners: %s\n", listed.error.c_str());
+        return 1;
+    }
+    bool found = only.empty();
+    for (const Owner &owner : listed.value) {
+        if (!only.empty() && owner.username != only)
+            continue;
+        found = true;
+        auto show = [](const std::string &host, const std::string &path, const char *fallback) {
+            return (host.empty() ? std::string("<any host>") : host) + (path.empty() ? std::string(fallback) : path);
+        };
+        if (reset) {
+            auto done = Await<int64_t>([&](RepositoryCallback<int64_t> cb) { owners.UpdateSites(owner.id, "", "", "", "", std::move(cb)); });
+            if (!done.ok) {
+                std::fprintf(stderr, "cannot reset %s: %s\n", owner.username.c_str(), done.error.c_str());
+                return 1;
+            }
+            std::printf("%-20s reset: panel at <any host>/   portal at <any host>/portal\n", owner.username.c_str());
+        } else {
+            std::printf("%-20s panel: %s   portal: %s\n", owner.username.c_str(),
+                        show(owner.panelHost, owner.panelPath, "/").c_str(), show(owner.portalHost, owner.portalPath, "/portal").c_str());
+        }
+    }
+    if (!found) {
+        std::fprintf(stderr, "no owner named '%s'\n", only.c_str());
+        return 1;
+    }
+    return 0;
+}
+
 } // namespace
 
 int Application::Main(int argc, char **argv)
 {
     std::string configPath = "mikrobase.conf";
+    enum class Command { None, Sites, ResetSites, ResetHttps } command = Command::None;
+    std::string commandOwner;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-v") == 0) {
             std::printf("%s\n", BuildInfo::Describe().c_str());
@@ -126,6 +172,20 @@ int Application::Main(int argc, char **argv)
         if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "-h") == 0) {
             PrintUsage();
             return 0;
+        }
+        if (std::strcmp(argv[i], "--sites") == 0) {
+            command = Command::Sites;
+            continue;
+        }
+        if (std::strcmp(argv[i], "--reset-sites") == 0) {
+            command = Command::ResetSites;
+            if (i + 1 < argc && argv[i + 1][0] != '-')
+                commandOwner = argv[++i];
+            continue;
+        }
+        if (std::strcmp(argv[i], "--reset-https") == 0) {
+            command = Command::ResetHttps;
+            continue;
         }
         if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
             configPath = argv[++i];
@@ -143,6 +203,17 @@ int Application::Main(int argc, char **argv)
         return 1;
     }
 
+    if (command == Command::ResetHttps) {
+        config.httpsEnabled = false;
+        config.forceHttps = false;
+        if (!config.Save(configPath, error)) {
+            std::fprintf(stderr, "cannot write %s: %s\n", configPath.c_str(), error.c_str());
+            return 1;
+        }
+        std::printf("HTTPS is turned off in %s (the plain HTTP port answers again after the next start)\n", configPath.c_str());
+        return 0;
+    }
+
     Database database;
     if (!database.Open(config.database, error)) {
         std::fprintf(stderr, "cannot open the database: %s\n", error.c_str());
@@ -158,6 +229,8 @@ int Application::Main(int argc, char **argv)
     }
 
     OwnerRepository owners(database);
+    if (command == Command::Sites || command == Command::ResetSites)
+        return RunSitesCommand(owners, command == Command::ResetSites, commandOwner);
     UserRepository users(database);
     ProfileRepository profiles(database);
     UserProfileRepository userProfiles(database);
@@ -210,13 +283,10 @@ int Application::Main(int argc, char **argv)
     std::unique_ptr<ProcessControl> control;
     std::unique_ptr<WebContext> context;
     std::unique_ptr<WebServices> web;
-    AssetBundle panelAssets, portalAssets;
     if (!radiusOk) {
         std::fprintf(stderr, "cannot start RADIUS: %s\n", error.c_str());
         exitCode = 1;
     } else {
-        RegisterPanelAssets(panelAssets);
-        RegisterPortalAssets(portalAssets);
         context = std::make_unique<WebContext>(owners, users, profiles, userProfiles, sessions, routers, settings, radius.get());
         control = std::make_unique<ProcessControl>(database, config, configPath, onReactor,
                                                    [&] { radius->Stop(); },
@@ -226,7 +296,8 @@ int Application::Main(int argc, char **argv)
         WebApp::Options webOptions;
         webOptions.listenIp = config.listenIp;
         webOptions.httpPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::WebPort, 8080));
-        webOptions.httpsPort = static_cast<uint16_t>(config.httpsPort);
+        webOptions.httpsPort = config.httpsEnabled ? static_cast<uint16_t>(config.httpsPort) : 0;
+        webOptions.forceHttps = config.forceHttps;
         webOptions.certPath = config.tlsCert;
         webOptions.keyPath = config.tlsKey;
 
@@ -235,8 +306,14 @@ int Application::Main(int argc, char **argv)
             context->sites.Rebuild(sitesLoaded.value);
 
         web = std::make_unique<WebServices>(*context, webOptions);
-        web->ServePanelAssets(panelAssets);
-        web->ServePortalAssets(portalAssets);
+        UiFolder panelFolder(config.uiAdminDir.empty() ? UiFolder::ExecutableDirectory() + "/ui/admin" : config.uiAdminDir);
+        UiFolder portalFolder(config.uiUserDir.empty() ? UiFolder::ExecutableDirectory() + "/ui/user" : config.uiUserDir);
+        if (!panelFolder.Exists())
+            std::fprintf(stderr, "warning: the admin panel folder %s does not exist (only the API answers)\n", panelFolder.Root().c_str());
+        if (!portalFolder.Exists())
+            std::fprintf(stderr, "warning: the user portal folder %s does not exist (only the API answers)\n", portalFolder.Root().c_str());
+        web->SetPanelFolder(panelFolder);
+        web->SetPortalFolder(portalFolder);
         if (!web->Start(error)) {
             std::fprintf(stderr, "cannot start the web servers: %s\n", error.c_str());
             exitCode = 1;
