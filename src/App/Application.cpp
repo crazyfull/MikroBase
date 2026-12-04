@@ -167,20 +167,18 @@ int Application::Main(int argc, char **argv)
         RegisterPortalAssets(portalAssets);
         context = std::make_unique<WebContext>(owners, users, profiles, userProfiles, sessions, routers, settings, radius.get());
 
-        WebApp::Options panel, portal;
-        panel.listenIp = portal.listenIp = config.listenIp;
-        panel.httpPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::WebPort, 8080));
-        portal.httpPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::UserPort, 8081));
-        panel.httpsPort = static_cast<uint16_t>(config.httpsPort);
-        portal.httpsPort = static_cast<uint16_t>(config.userHttpsPort);
-        panel.certPath = portal.certPath = config.tlsCert;
-        panel.keyPath = portal.keyPath = config.tlsKey;
-        panel.cookieName = "mb_owner";
-        portal.cookieName = "mb_user";
-        panel.title = "MikroBase panel";
-        portal.title = "MikroBase user portal";
+        WebApp::Options webOptions;
+        webOptions.listenIp = config.listenIp;
+        webOptions.httpPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::WebPort, 8080));
+        webOptions.httpsPort = static_cast<uint16_t>(config.httpsPort);
+        webOptions.certPath = config.tlsCert;
+        webOptions.keyPath = config.tlsKey;
 
-        web = std::make_unique<WebServices>(*context, panel, portal);
+        auto sitesLoaded = Await<std::vector<Owner>>([&](RepositoryCallback<std::vector<Owner>> cb) { owners.List(std::move(cb)); });
+        if (sitesLoaded.ok)
+            context->sites.Rebuild(sitesLoaded.value);
+
+        web = std::make_unique<WebServices>(*context, webOptions);
         web->ServePanelAssets(panelAssets);
         web->ServePortalAssets(portalAssets);
         if (!web->Start(error)) {
@@ -189,8 +187,8 @@ int Application::Main(int argc, char **argv)
         } else {
             std::printf("%s\n", BuildInfo::Describe().c_str());
             std::printf("RADIUS: auth %u, accounting %u\n", radiusSettings.authPort, radiusSettings.acctPort);
-            std::printf("Panel:  http://%s:%u/   User portal: http://%s:%u/\n", config.listenIp.c_str(), panel.httpPort,
-                        config.listenIp.c_str(), portal.httpPort);
+            std::printf("Web: http://%s:%u/ (owner panel)   http://%s:%u/portal/ (user portal)\n", config.listenIp.c_str(),
+                        webOptions.httpPort, config.listenIp.c_str(), webOptions.httpPort);
             auto admin = Await<std::optional<Owner>>([&](RepositoryCallback<std::optional<Owner>> cb) { owners.FindByUsername("admin", std::move(cb)); });
             if (admin.ok && admin.value && admin.value->defaultPassword)
                 std::printf("NOTE: the main owner still has the default login admin / admin. Please change the password in the panel.\n");

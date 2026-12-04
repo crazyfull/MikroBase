@@ -1,6 +1,8 @@
 #ifndef MIKROBASE_WEBCONTEXT_H
 #define MIKROBASE_WEBCONTEXT_H
 
+#include <functional>
+
 #include "LoginThrottle.h"
 #include "Radius/RadiusService.h"
 #include "Repositories/OwnerRepository.h"
@@ -10,6 +12,7 @@
 #include "Repositories/SettingsRepository.h"
 #include "Repositories/UserProfileRepository.h"
 #include "Repositories/UserRepository.h"
+#include "SiteTable.h"
 #include "TokenStore.h"
 
 namespace mikrobase {
@@ -26,6 +29,7 @@ struct WebContext
     SettingsRepository &settings;
     RadiusService *radius;          // may be null (tests of the web part alone)
 
+    SiteTable sites;                // addresses of the owners' panels
     TokenStore ownerTokens;         // sessions of the owner panel
     TokenStore userTokens;          // sessions of the end user portal
     LoginThrottle ownerLogins;
@@ -37,7 +41,28 @@ struct WebContext
     {
     }
 
+    // Reads the addresses of all owners again (after any change of an owner). Thread safe.
+    void RefreshSites(std::function<void()> done = std::function<void()>())
+    {
+        owners.List([this, done](RepositoryResult<std::vector<Owner>> &&result) {
+            if (result.ok)
+                sites.Rebuild(result.value);
+            if (done)
+                done();
+        });
+    }
+    // Owner disabled / deleted: its routers leave RADIUS, its online users are disconnected, every sign-in ends.
+    void OwnerStopped(int64_t ownerId, const std::string &cause)
+    {
+        routers.Reload([this, ownerId, cause](RepositoryResult<int64_t> &&) {
+            RoutersChanged();
+            KillOwner(ownerId, cause);
+        });
+        ownerTokens.RemoveOwner(ownerId);
+        userTokens.RemoveUsersOfOwner(ownerId);
+    }
     void RoutersChanged() { if (radius) radius->RoutersChanged(); }
+    void KillOwner(int64_t ownerId, const std::string &cause) { if (radius) radius->KillOwnerAsync(ownerId, cause); }
     void KillUser(int64_t userId, const std::string &cause) { if (radius) radius->KillUserAsync(userId, cause); }
 };
 

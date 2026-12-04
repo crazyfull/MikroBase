@@ -24,6 +24,8 @@ public:
     void Remove(const std::string &token);
     // Ends every session of the owner / user, except the one of keepToken (after a password change).
     void RemoveOwner(int64_t ownerId, const std::string &keepToken = std::string());
+    // every sign-in of the end users of an owner
+    void RemoveUsersOfOwner(int64_t ownerId);
     void RemoveUser(int64_t userId, const std::string &keepToken = std::string());
     size_t Size() const;
     int64_t TtlSeconds() const { return m_ttl; }

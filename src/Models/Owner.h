@@ -17,6 +17,13 @@ struct Owner
     bool isMain = false;
     bool defaultPassword = false;    // still the password set by the installer: the panel suggests changing it
     int64_t createdAt = 0;           // unix seconds
+
+    // Addresses of this owner's panels (normalized, see SiteTable): host "" = any host, path "" = the root.
+    // Both empty = the owner uses the default panel / portal of the server.
+    std::string panelHost;
+    std::string panelPath;
+    std::string portalHost;
+    std::string portalPath;
 };
 
 } // namespace mikrobase

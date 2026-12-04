@@ -68,6 +68,23 @@ void PortalController::Login(const std::shared_ptr<ApiCall> &call)
         return;
     }
 
+    if (call->siteOwnerId != 0) {
+        // the portal address of one owner: only its own users can sign in here
+        m_context.users.FindByUsername(call->siteOwnerId, username, [this, call, key, password](RepositoryResult<std::optional<User>> &&found) {
+            if (!found.ok) {
+                ApiErrors::FromRepository(call, found.error);
+                return;
+            }
+            if (!found.value || !SamePassword(found.value->password, password)) {
+                m_context.userLogins.Failure(key);
+                call->Fail(401, "Wrong username or password");
+                return;
+            }
+            StartSession(call, *found.value, key);
+        });
+        return;
+    }
+
     m_context.users.FindAllByUsername(username, [this, call, key, password, seller](RepositoryResult<std::vector<User>> &&found) {
         if (!found.ok) {
             ApiErrors::FromRepository(call, found.error);
@@ -107,6 +124,23 @@ void PortalController::Login(const std::shared_ptr<ApiCall> &call)
 }
 
 void PortalController::StartSession(const std::shared_ptr<ApiCall> &call, const User &user, const std::string &key)
+{
+    // the users of a disabled owner cannot sign in
+    m_context.owners.FindById(user.ownerId, [this, call, user, key](RepositoryResult<std::optional<Owner>> &&owner) {
+        if (!owner.ok) {
+            ApiErrors::FromRepository(call, owner.error);
+            return;
+        }
+        if (!owner.value || !owner.value->enable) {
+            m_context.userLogins.Failure(key);
+            call->Fail(401, "Wrong username or password");
+            return;
+        }
+        FinishLogin(call, user, key);
+    });
+}
+
+void PortalController::FinishLogin(const std::shared_ptr<ApiCall> &call, const User &user, const std::string &key)
 {
     m_context.userLogins.Success(key);
     WebSession session;

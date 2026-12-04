@@ -17,25 +17,24 @@
 
 namespace mikrobase {
 
-// Both web servers of MikroBase with all their API routes:
-//   the owner panel   (cookie mb_owner) - owners, routers, profiles, users, sessions, stats, settings
-//   the user portal   (cookie mb_user)  - the customer's own page
-// They listen on different ports, so each has its own address.
+// The web server of MikroBase with all its API routes:
+//   owner panel (cookie mb_owner) - owners, routers, profiles, users, sessions, stats, settings
+//   user portal (cookie mb_user)  - the customer's own page
+// Both are served by one port; each owner can give them an own domain / path (SiteTable).
 class WebServices
 {
 public:
-    WebServices(WebContext &context, const WebApp::Options &panel, const WebApp::Options &portal);
+    WebServices(WebContext &context, const WebApp::Options &options);
 
     // The bundles are optional (without them only the API answers). They must outlive the services.
-    void ServePanelAssets(const AssetBundle &bundle) { m_panel.ServeAssets(bundle); }
-    void ServePortalAssets(const AssetBundle &bundle) { m_portal.ServeAssets(bundle); }
+    void ServePanelAssets(const AssetBundle &bundle) { m_app.ServePanelAssets(bundle); }
+    void ServePortalAssets(const AssetBundle &bundle) { m_app.ServePortalAssets(bundle); }
 
-    bool Start(std::string &error);
-    void Stop();
+    bool Start(std::string &error) { return m_app.Start(error); }
+    void Stop() { m_app.Stop(); }
 
 private:
-    WebApp m_panel;
-    WebApp m_portal;
+    WebApp m_app;
     OwnerAuthController m_ownerAuth;
     OwnerController m_owners;
     RouterController m_routers;

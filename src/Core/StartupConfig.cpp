@@ -69,13 +69,13 @@ bool StartupConfig::Load(const std::string &path, std::string &error)
             tlsCert = value;
         } else if (key == "tls.key") {
             tlsKey = value;
-        } else if (key == "web.https_port" || key == "web.user_https_port") {
+        } else if (key == "web.https_port") {
             unsigned port = 0;
             if (!ParsePort(value, port)) {
                 error = path + ":" + std::to_string(lineNumber) + ": invalid port";
                 return false;
             }
-            (key == "web.https_port" ? httpsPort : userHttpsPort) = port;
+            httpsPort = port;
         } else {
             error = path + ":" + std::to_string(lineNumber) + ": unknown key '" + key + "'";
             return false;
@@ -93,7 +93,6 @@ bool StartupConfig::Save(const std::string &path, std::string &error) const
         << "db.postgres = " << database.postgresConnectionString << "\n"
         << "listen = " << listenIp << "\n"
         << "web.https_port = " << httpsPort << "\n"
-        << "web.user_https_port = " << userHttpsPort << "\n"
         << "tls.cert = " << tlsCert << "\n"
         << "tls.key = " << tlsKey << "\n";
     // the file may hold a database password: owner only, written through a temporary file

@@ -20,7 +20,7 @@ public:
 
     const RouterCache &Cache() const { return m_cache; }
 
-    // Loads every router from the database into the cache. The callback value is the number of enabled routers.
+    // Loads the routers of the enabled owners from the database into the cache. The callback value is the number of enabled routers.
     void Reload(RepositoryCallback<int64_t> callback);
 
     void Create(const Router &router, RepositoryCallback<int64_t> callback);

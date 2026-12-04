@@ -35,7 +35,8 @@
       options.body = JSON.stringify(body);
     }
     let response;
-    try { response = await fetch(path, options); }
+    // relative to the page: the panel may live under any path (/shop/), so "/api/x" must become "api/x"
+    try { response = await fetch(path.replace(/^\//, ''), options); }
     catch (e) { throw Object.assign(new Error('Cannot reach the server'), { status: 0 }); }
     let json = null;
     try { json = await response.json(); } catch (e) { /* not JSON */ }

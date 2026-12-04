@@ -58,9 +58,9 @@ static void TestSchema(Database &db)
     SchemaMigrator migrator(db);
     std::string error;
     Check(migrator.Migrate(error), "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 1, "schema version is 1");
+    Check(migrator.CurrentVersion(error) == 2, "schema version is 2");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 1, "schema version is still 1");
+    Check(migrator.CurrentVersion(error) == 2, "schema version is still 2");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -110,6 +110,7 @@ static int64_t TestOwners(Database &db, int64_t &mainOwnerId)
     auto disabled = Await<int64_t>([&](auto cb) { owners.Update(created.value, "Seller One", false, cb); });
     auto disabledLogin = Await<std::optional<Owner>>([&](auto cb) { owners.Authenticate("seller1", "pass1", cb); });
     Check(disabled.ok && !disabledLogin.value, "a disabled owner cannot log in");
+    Await<int64_t>([&](auto cb) { owners.Update(created.value, "Seller One", true, cb); });   // the router tests need it enabled
 
     auto deleteMain = Await<int64_t>([&](auto cb) { owners.Delete(mainOwnerId, cb); });
     Check(deleteMain.ok && deleteMain.value == 0, "the main owner cannot be deleted");
@@ -132,6 +133,15 @@ static void TestRouters(Database &db, int64_t ownerA, int64_t ownerB)
     auto created = Await<int64_t>([&](auto cb) { routers.Create(first, cb); });
     Check(created.ok && created.value > 0, "create a router: " + created.error);
     Check(routers.Cache().Size() == 1, "the cache already holds the new router");
+    {
+        OwnerRepository ownerRepo(db);
+        Await<int64_t>([&](auto cb) { ownerRepo.Update(ownerA, "Seller One", false, cb); });
+        Await<int64_t>([&](auto cb) { routers.Reload(cb); });
+        Check(routers.Cache().Size() == 0, "the routers of a disabled owner are not loaded");
+        Await<int64_t>([&](auto cb) { ownerRepo.Update(ownerA, "Seller One", true, cb); });
+        Await<int64_t>([&](auto cb) { routers.Reload(cb); });
+        Check(routers.Cache().Size() == 1, "...and come back when the owner is enabled");
+    }
 
     auto found = routers.Cache().Find("10.0.0.1");
     Check(found && found->ownerId == ownerA && found->secret == "s1" && found->EffectiveCoaSecret() == "s1", "cache finds the router by IP");

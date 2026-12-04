@@ -12,6 +12,7 @@ namespace mikrobase {
 //   PUT    /api/owners/:id            {name, enable}
 //   POST   /api/owners/:id/password   {newPassword}
 //   DELETE /api/owners/:id
+//   GET/PUT /api/me/sites, /api/owners/:id/sites   {panelHost, panelPath, portalHost, portalPath}
 class OwnerController
 {
 public:
@@ -19,6 +20,9 @@ public:
     void Register(ApiRouter &router);
 
 private:
+    void GetSites(const std::shared_ptr<ApiCall> &call, int64_t ownerId);
+    void PutSites(const std::shared_ptr<ApiCall> &call, int64_t ownerId);
+
     WebContext &m_context;
 };
 

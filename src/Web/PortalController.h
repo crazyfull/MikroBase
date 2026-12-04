@@ -23,6 +23,7 @@ public:
 
 private:
     void Login(const std::shared_ptr<ApiCall> &call);
+    void FinishLogin(const std::shared_ptr<ApiCall> &call, const User &user, const std::string &key);
     void StartSession(const std::shared_ptr<ApiCall> &call, const User &user, const std::string &key);
     void Me(const std::shared_ptr<ApiCall> &call);
     void ChangePassword(const std::shared_ptr<ApiCall> &call);

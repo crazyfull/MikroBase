@@ -12,6 +12,20 @@ JsonValue ApiJson::FromOwner(const Owner &owner)
     json.Set("isMain", owner.isMain);
     json.Set("defaultPassword", owner.defaultPassword);
     json.Set("createdAt", owner.createdAt);
+    json.Set("panelHost", owner.panelHost);
+    json.Set("panelPath", owner.panelPath);
+    json.Set("portalHost", owner.portalHost);
+    json.Set("portalPath", owner.portalPath);
+    return json;
+}
+
+JsonValue ApiJson::SitesOf(const Owner &owner)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("panelHost", owner.panelHost);
+    json.Set("panelPath", owner.panelPath);
+    json.Set("portalHost", owner.portalHost);
+    json.Set("portalPath", owner.portalPath);
     return json;
 }
 

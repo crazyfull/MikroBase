@@ -4,8 +4,8 @@
 
 namespace mikrobase {
 
-ApiCall::ApiCall(std::shared_ptr<rizweb::AsyncResponse> async, std::string cookieName, bool secureCookie)
-    : m_async(std::move(async)), m_cookieName(std::move(cookieName)), m_secureCookie(secureCookie)
+ApiCall::ApiCall(std::shared_ptr<rizweb::AsyncResponse> async, std::string cookieName, std::string cookiePath, bool secureCookie)
+    : m_async(std::move(async)), m_cookieName(std::move(cookieName)), m_cookiePath(std::move(cookiePath)), m_secureCookie(secureCookie)
 {
 }
 
@@ -77,6 +77,7 @@ void ApiCall::Send(int status, const std::string &json)
 
     const bool setCookie = m_setCookie;
     const std::string cookieName = m_cookieName;
+    const std::string cookiePath = m_cookiePath;
     const std::string cookieValue = m_cookieValue;
     const int maxAge = m_cookieMaxAge;
     const bool secure = m_secureCookie;
@@ -89,6 +90,7 @@ void ApiCall::Send(int status, const std::string &json)
             options.httpOnly = true;
             options.sameSite = "Strict";
             options.secure = secure;
+            options.path = cookiePath;
             options.maxAgeSeconds = cookieValue.empty() ? 0 : maxAge;
             // an empty value with maxAge 0 would make a session cookie: expire it with a one second life instead
             if (cookieValue.empty())

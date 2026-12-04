@@ -19,10 +19,11 @@ namespace mikrobase {
 class ApiCall
 {
 public:
-    ApiCall(std::shared_ptr<rizweb::AsyncResponse> async, std::string cookieName, bool secureCookie);
+    ApiCall(std::shared_ptr<rizweb::AsyncResponse> async, std::string cookieName, std::string cookiePath, bool secureCookie);
 
     // ---- the request
     std::string clientIp;
+    int64_t siteOwnerId = 0;                    // the owner this address belongs to (0 = the default panel)
     std::string token;                          // cookie value of the caller ("" = none)
     std::optional<WebSession> session;
     JsonValue body;                             // null when the request had no body
@@ -49,6 +50,7 @@ private:
 
     std::shared_ptr<rizweb::AsyncResponse> m_async;
     std::string m_cookieName;
+    std::string m_cookiePath;
     bool m_secureCookie;
     std::atomic<bool> m_answered{false};
     bool m_setCookie = false;

@@ -36,6 +36,18 @@ size_t SessionTerminator::KillUser(int64_t userId, const std::string &cause)
     return keys.size();
 }
 
+size_t SessionTerminator::KillOwner(int64_t ownerId, const std::string &cause)
+{
+    std::vector<std::pair<int64_t, std::string>> keys;
+    for (OnlineSession *session : m_context.table.All()) {
+        if (session->ownerId == ownerId)
+            keys.emplace_back(session->router ? session->router->id : 0, session->acctSessionId);
+    }
+    for (const auto &key : keys)
+        Kill(key.first, key.second, cause);
+    return keys.size();
+}
+
 void SessionTerminator::CloseRow(const OnlineSession &session, const std::string &cause)
 {
     if (!session.router)

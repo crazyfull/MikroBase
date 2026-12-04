@@ -65,6 +65,17 @@ void TokenStore::RemoveOwner(int64_t ownerId, const std::string &keepToken)
     }
 }
 
+void TokenStore::RemoveUsersOfOwner(int64_t ownerId)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (auto it = m_sessions.begin(); it != m_sessions.end();) {
+        if (it->second.kind == WebSession::Kind::User && it->second.ownerId == ownerId)
+            it = m_sessions.erase(it);
+        else
+            ++it;
+    }
+}
+
 void TokenStore::RemoveUser(int64_t userId, const std::string &keepToken)
 {
     std::lock_guard<std::mutex> lock(m_mutex);

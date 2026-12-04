@@ -44,6 +44,7 @@
     { route: 'routers', label: 'Routers', icon: 'fa-server' },
     { route: 'owners', label: 'Owners', icon: 'fa-users', mainOnly: true },
     { route: 'settings', label: 'Settings', icon: 'fa-gear', mainOnly: true },
+    { route: 'sites', label: 'My addresses', icon: 'fa-globe' },
     { route: 'account', label: 'My account', icon: 'fa-key' },
   ];
 
@@ -387,11 +388,15 @@
     async function load() {
       const list = await api('GET', '/api/owners');
       clear(holder);
-      holder.appendChild(table(['Username', 'Name', 'Role', 'State', 'Created', ''], list.map((o) => h('tr', null,
-        h('td', null, o.username), h('td', null, o.name), h('td', null, o.isMain ? badge('main', 'info') : 'owner'), h('td', null, o.enable ? badge('enabled', 'success') : badge('disabled', 'secondary')), h('td', null, formatDate(o.createdAt)),
+      holder.appendChild(table(['Username', 'Name', 'Panel', 'Portal', 'Role', 'State', 'Created', ''], list.map((o) => h('tr', null,
+        h('td', null, o.username), h('td', null, o.name), h('td', { class: 'mono' }, addr(o.panelHost, o.panelPath, '-')), h('td', { class: 'mono' }, addr(o.portalHost, o.portalPath, '-')), h('td', null, o.isMain ? badge('main', 'info') : 'owner'), h('td', null, o.enable ? badge('enabled', 'success') : badge('disabled', 'secondary')), h('td', null, formatDate(o.createdAt)),
         h('td', { class: 'text-end' },
           btn('', 'btn-outline-secondary', () => formModal('Edit ' + o.username, [field('Name', { id: 'name', value: o.name }), o.isMain ? null : field('Enabled', { id: 'enable', type: 'checkbox', value: o.enable })], 'Save', async (f) => {
             await api('PUT', '/api/owners/' + o.id, { name: valueOf(f, 'name'), enable: o.isMain ? true : valueOf(f, 'enable') }); toast('Saved', 'success'); load(); }), 'fa-edit'), ' ',
+          btn('', 'btn-outline-info', async () => {
+            const s = await api('GET', '/api/owners/' + o.id + '/sites');
+            formModal('Addresses of ' + o.username, siteFields(s), 'Save', async (f) => { await api('PUT', '/api/owners/' + o.id + '/sites', siteBody(f)); toast('Saved', 'success'); load(); });
+          }, 'fa-globe'), ' ',
           btn('', 'btn-outline-warning', () => formModal('New password for ' + o.username, [field('Password (min 6)', { id: 'password', type: 'password', autocomplete: 'new-password' })], 'Change', async (f) => {
             await api('POST', '/api/owners/' + o.id + '/password', { newPassword: valueOf(f, 'password') }); toast('Password changed', 'success'); }), 'fa-key'), ' ',
           o.isMain ? null : btn('', 'btn-outline-danger', async () => { if (await confirmBox('Delete owner', 'Delete "' + o.username + '" with ALL its users, profiles and routers?', 'Delete', true)) { try { await api('DELETE', '/api/owners/' + o.id); load(); } catch (e) { fail(e); } } }, 'fa-trash')))), 'No owners.'));
@@ -404,7 +409,7 @@
   const SETTING_LABELS = [
     ['radius.auth_port', 'RADIUS authentication port'], ['radius.acct_port', 'RADIUS accounting port'], ['radius.coa_port', 'Default CoA port'],
     ['radius.interim_interval', 'Interim update interval (seconds)'], ['radius.session_keep_days', 'Keep ended sessions (days, 0 = forever)'],
-    ['web.port', 'Owner panel port'], ['web.user_port', 'User portal port'],
+    ['web.port', 'Web port (owner panels and user portals)'],
   ];
 
   pages.settings = async function () {
@@ -418,6 +423,33 @@
       try { await api('PUT', '/api/settings', body); toast('Saved. Restart MikroBase to apply the ports.', 'success'); } catch (e) { fail(e); }
     });
     content.appendChild(card('Settings', [], form));
+  };
+
+  // ------------------------------------------------------------------ addresses of the panels
+
+  function siteFields(s) {
+    return [
+      h('h5', { class: 'mt-2' }, 'Owner panel (you and your staff sign in here)'),
+      field('Domain or sub-domain', { id: 'panelHost', value: s.panelHost, hint: 'for example panel.myshop.com (empty = any domain). Point its DNS record to this server.' }),
+      field('Path', { id: 'panelPath', value: s.panelPath, hint: 'for example /manage (empty = the root of the domain)' }),
+      h('h5', { class: 'mt-4' }, 'User portal (your customers sign in here)'),
+      field('Domain or sub-domain', { id: 'portalHost', value: s.portalHost, hint: 'for example my.myshop.com' }),
+      field('Path', { id: 'portalPath', value: s.portalPath, hint: 'for example /account' }),
+    ];
+  }
+  const siteBody = (f) => ({ panelHost: valueOf(f, 'panelHost'), panelPath: valueOf(f, 'panelPath'), portalHost: valueOf(f, 'portalHost'), portalPath: valueOf(f, 'portalPath') });
+  const addr = (host, path, fallback) => (host || path) ? (host || location.hostname) + (path || '') + '/' : fallback;
+
+  pages.sites = async function () {
+    const s = await api('GET', '/api/me/sites');
+    const form = h('form', { class: 'forms-sample col-lg-6 px-0', novalidate: true }, siteFields(s), h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save'));
+    const info = h('p', { class: 'text-muted small' }, 'Both panels are served on the same port as this page. With nothing set, the owner panel is the root of the server and the user portal is at /portal/ (your customers must then also enter your name).');
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try { await api('PUT', '/api/me/sites', siteBody(form)); toast('Saved. Panel: ' + addr(valueOf(form, 'panelHost'), valueOf(form, 'panelPath'), '(default)') + '  Portal: ' + addr(valueOf(form, 'portalHost'), valueOf(form, 'portalPath'), '/portal/'), 'success'); }
+      catch (e) { fail(e); }
+    });
+    content.appendChild(card('My addresses', [], info, form));
   };
 
   // ------------------------------------------------------------------ my account

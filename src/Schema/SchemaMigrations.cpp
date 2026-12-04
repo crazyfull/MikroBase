@@ -97,10 +97,20 @@ CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(active);
 CREATE INDEX IF NOT EXISTS idx_sessions_acct ON sessions(router_id, acct_session_id);
 )SQL";
 
+// Where each owner's panels live: a domain / sub-domain and a path for the owner panel and for the user portal.
+// Empty = not set (the default panel "/" and portal "/portal" of the server are used).
+static const char *OwnerSitesSchema = R"SQL(
+ALTER TABLE owners ADD COLUMN panel_host TEXT NOT NULL DEFAULT '';
+ALTER TABLE owners ADD COLUMN panel_path TEXT NOT NULL DEFAULT '';
+ALTER TABLE owners ADD COLUMN portal_host TEXT NOT NULL DEFAULT '';
+ALTER TABLE owners ADD COLUMN portal_path TEXT NOT NULL DEFAULT '';
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
         {1, "initial schema", InitialSchema},
+        {2, "owner panel and portal addresses", OwnerSitesSchema},
     };
     return migrations;
 }

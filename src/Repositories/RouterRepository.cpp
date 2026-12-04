@@ -20,7 +20,10 @@ static Router MapRouter(const DatabaseResult &result, size_t row)
 
 void RouterRepository::Reload(RepositoryCallback<int64_t> callback)
 {
-    QueryRows<Router>(DatabaseStatement(std::string("SELECT ") + RouterColumns + " FROM routers"), MapRouter,
+    // routers of a disabled owner are not loaded: RADIUS does not know them, so none of that owner's users can log in
+    QueryRows<Router>(DatabaseStatement("SELECT r.id, r.owner_id, r.name, r.address, r.secret, r.coa_port, r.coa_secret, r.enable "
+                                        "FROM routers r JOIN owners o ON o.id = r.owner_id WHERE o.enable = 1"),
+                      MapRouter,
                       [this, callback](RepositoryResult<std::vector<Router>> &&routers) {
                           if (!routers.ok) {
                               callback(RepositoryResult<int64_t>::Failure(routers.error));

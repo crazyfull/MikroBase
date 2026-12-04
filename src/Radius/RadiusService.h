@@ -39,6 +39,7 @@ public:
 
     // Thread safe versions for the web API: the work is done on the reactor thread.
     void KillUserAsync(int64_t userId, const std::string &cause);
+    void KillOwnerAsync(int64_t ownerId, const std::string &cause);
     void KillSessionAsync(int64_t routerId, const std::string &acctSessionId, const std::string &cause);
 
     // Disconnects every online session of a user (disable, delete, new profile ...). Value: how many.

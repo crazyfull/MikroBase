@@ -40,6 +40,12 @@ void OwnerAuthController::Login(const std::shared_ptr<ApiCall> &call)
             call->Fail(401, "Wrong username or password");
             return;
         }
+        if (call->siteOwnerId != 0 && result.value->id != call->siteOwnerId) {
+            // this address belongs to another owner
+            m_context.ownerLogins.Failure(key);
+            call->Fail(401, "Wrong username or password");
+            return;
+        }
         m_context.ownerLogins.Success(key);
 
         WebSession session;

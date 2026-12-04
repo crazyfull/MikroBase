@@ -66,6 +66,11 @@ void RadiusService::KillUserAsync(int64_t userId, const std::string &cause)
     m_context.Post([this, userId, cause] { m_terminator.KillUser(userId, cause); });
 }
 
+void RadiusService::KillOwnerAsync(int64_t ownerId, const std::string &cause)
+{
+    m_context.Post([this, ownerId, cause] { m_terminator.KillOwner(ownerId, cause); });
+}
+
 void RadiusService::KillSessionAsync(int64_t routerId, const std::string &acctSessionId, const std::string &cause)
 {
     m_context.Post([this, routerId, acctSessionId, cause] { m_terminator.Kill(routerId, acctSessionId, cause); });

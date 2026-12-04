@@ -1,6 +1,7 @@
 // Tests of the web API: JSON, then both web servers (owner panel and user portal) on the loopback, driven through
 // plain sockets with a cookie jar.
 #include <arpa/inet.h>
+#include <chrono>
 #include <cstdio>
 #include <map>
 #include <netinet/in.h>
@@ -70,11 +71,14 @@ struct Client
     uint16_t port;
     std::string cookieName;
     std::string cookie;
+    std::string host = "localhost";
+    std::string prefix;            // "/portal" for the default user portal
 
-    Http Call(const std::string &method, const std::string &path, const std::string &body = std::string(),
+    Http Call(const std::string &method, const std::string &requestPath, const std::string &body = std::string(),
               const std::string &contentType = "application/json")
     {
         Http result;
+        const std::string path = prefix + requestPath;
         int fd = socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in address{};
         address.sin_family = AF_INET;
@@ -86,7 +90,7 @@ struct Client
         }
         timeval timeout{5, 0};
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-        std::string request = method + " " + path + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n";
+        std::string request = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n";
         if (!cookie.empty())
             request += "Cookie: " + cookieName + "=" + cookie + "\r\n";
         if (!body.empty())
@@ -123,7 +127,12 @@ struct Client
     Http Delete(const std::string &path) { return Call("DELETE", path); }
 };
 
-static const uint16_t kPanelPort = 48080, kPortalPort = 48081;
+static const uint16_t kPanelPort = 48080;
+
+static Client Portal(const std::string &cookie = std::string())
+{
+    return Client{kPanelPort, "mb_user", cookie, "localhost", "/portal"};
+}
 
 static void TestServices()
 {
@@ -152,11 +161,11 @@ static void TestServices()
     SettingsRepository settings(db);
     WebContext context(owners, users, profiles, userProfiles, sessions, routers, settings, nullptr);
 
-    WebApp::Options panel, portal;
-    panel.listenIp = portal.listenIp = "127.0.0.1";
-    panel.httpPort = kPanelPort;
-    portal.httpPort = kPortalPort;
-    WebServices services(context, panel, portal);
+    WebApp::Options options;
+    options.listenIp = "127.0.0.1";
+    options.httpPort = kPanelPort;
+    context.RefreshSites();
+    WebServices services(context, options);
     AssetBundle panelAssets, portalAssets;
     RegisterPanelAssets(panelAssets);
     RegisterPortalAssets(portalAssets);
@@ -168,7 +177,7 @@ static void TestServices()
 
     // ---- the embedded UI
     {
-        Client anon{kPanelPort, "mb_owner", ""}, anonPortal{kPortalPort, "mb_user", ""};
+        Client anon{kPanelPort, "mb_owner", ""}, anonPortal = Portal();
         Http page = anon.Get("/");
         Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "panel page is served");
         Check(anon.Get("/app.js").status == 200 && anon.Get("/res/style.css").status == 200 && anon.Get("/res/mb.js").status == 200, "panel scripts and styles are served");
@@ -280,20 +289,20 @@ static void TestServices()
     // ---- settings
     Check(seller.Get("/api/settings").status == 403, "settings are for the main owner");
     r = admin.Get("/api/settings");
-    Check(r.Ok() && r.json.Get("data").Get("radius.auth_port").AsString() == "1812" && r.json.Get("data").Get("web.user_port").AsString() == "8081", "default settings");
+    Check(r.Ok() && r.json.Get("data").Get("radius.auth_port").AsString() == "1812", "default settings");
     Check(admin.Put("/api/settings", R"({"radius.auth_port":1645})").json.Get("data").Get("restartRequired").AsBool(), "a setting is stored");
     Check(admin.Get("/api/settings").json.Get("data").Get("radius.auth_port").AsString() == "1645", "...and read back");
     Check(admin.Put("/api/settings", R"({"radius.auth_port":70000})").status == 400, "port range checked");
     Check(admin.Put("/api/settings", R"({"evil":1})").status == 400, "unknown settings are refused");
 
     // ---- the user portal
-    Client alice{kPortalPort, "mb_user", ""};
+    Client alice = Portal();
     Check(alice.Get("/api/me").status == 401, "portal: no session, 401");
     Check(alice.Post("/api/login", R"({"username":"alice","password":"wrong"})").status == 401, "portal: wrong password");
     // the same username at two sellers: the password finds one of them, or the customer names its seller
     admin.Post("/api/users", R"({"username":"carl","password":"same"})");
     seller.Post("/api/users", R"({"username":"carl","password":"same"})");
-    Client carl{kPortalPort, "mb_user", ""};
+    Client carl = Portal();
     Check(carl.Post("/api/login", R"({"username":"carl","password":"same"})").status == 409, "portal: same name and password at two sellers asks for the seller");
     Check(carl.Post("/api/login", R"({"username":"carl","password":"same","seller":"nobody"})").status == 401, "portal: an unknown seller is refused");
     Check(carl.Post("/api/login", R"({"username":"carl","password":"same","seller":"seller2"})").status == 200, "portal: ...and the seller name settles it");
@@ -313,25 +322,88 @@ static void TestServices()
     Check(alice.Get("/api/users").status == 404 || alice.Get("/api/users").status == 405, "portal has no owner API");
     Client crossed{kPanelPort, "mb_owner", alice.cookie};
     Check(crossed.Get("/api/me").status == 401, "a portal session is useless on the owner panel");
-    Client crossed2{kPortalPort, "mb_user", admin.cookie};
+    Client crossed2 = Portal(admin.cookie);
     Check(crossed2.Get("/api/me").status == 401, "an owner session is useless on the portal");
 
     Check(alice.Post("/api/password", R"({"currentPassword":"nope","newPassword":"newpw1"})").status == 403, "portal: wrong current password");
     Check(alice.Post("/api/password", R"({"currentPassword":"pw1234","newPassword":"abc"})").status == 400, "portal: short new password");
     Check(alice.Post("/api/password", R"({"currentPassword":"pw1234","newPassword":"newpw1"})").status == 200, "portal: password changed");
-    Client alice2{kPortalPort, "mb_user", ""};
+    Client alice2 = Portal();
     Check(alice2.Post("/api/login", R"({"username":"alice","password":"pw1234"})").status == 401, "portal: old password refused");
     Check(alice2.Post("/api/login", R"({"username":"alice","password":"newpw1"})").status == 200, "portal: new password works");
     r = admin.Get("/api/users/" + std::to_string(aliceId));
     Check(r.json.Get("data").Get("password").AsString() == "newpw1", "the owner sees the new password");
 
     // brute force protection
-    Client guesser{kPortalPort, "mb_user", ""};
+    Client guesser = Portal();
     int last = 0;
     for (int i = 0; i < 6; ++i)
         last = guesser.Post("/api/login", R"({"username":"bob","password":"guess)" + std::to_string(i) + "\"}").status;
     Check(last == 429, "portal: repeated wrong passwords are blocked (429)");
     Check(guesser.Post("/api/login", R"({"username":"bob","password":"pw"})").status == 429, "...even with the right one for a while");
+
+    // ---- own domain / path of an owner (one port, the Host header and the path find the owner)
+    r = seller.Put("/api/me/sites", R"({"panelHost":"shop.test:8080"})");
+    Check(r.status == 400, "sites: a port in the domain is refused");
+    r = seller.Put("/api/me/sites", R"({"panelPath":"/a b"})");
+    Check(r.status == 400, "sites: a bad path is refused");
+    Check(seller.Put("/api/me/sites", R"({"portalPath":"/portal"})").status == 409, "sites: the default portal address cannot be taken");
+    r = seller.Put("/api/me/sites", R"({"panelHost":"Shop.Test","panelPath":"/manage/","portalHost":"shop.test"})");
+    Check(r.status == 200, "sites: the owner sets its own addresses");
+    r = seller.Get("/api/me/sites");
+    Check(r.json.Get("data").Get("panelHost").AsString() == "shop.test" && r.json.Get("data").Get("panelPath").AsString() == "/manage" &&
+              r.json.Get("data").Get("portalPath").AsString().empty(), "sites: stored normalized");
+    Check(admin.Put("/api/me/sites", R"({"panelHost":"shop.test","panelPath":"/manage"})").status == 409, "sites: an address of another owner is refused");
+    Check(admin.Put("/api/owners/" + std::to_string(seller2Id) + "/sites", R"({"panelHost":"shop.test","panelPath":"/manage","portalHost":"shop.test"})").status == 200,
+          "sites: the main owner can set them for an owner too");
+    Check(seller.Put("/api/owners/1/sites", R"({})").status == 403, "sites: a normal owner cannot set those of others");
+
+    Client shop{kPanelPort, "mb_owner", "", "shop.test", "/manage"};
+    Check(shop.Post("/api/login", R"({"username":"admin","password":"secret2"})").status == 401, "sites: another owner cannot sign in on this address");
+    Check(shop.Post("/api/login", R"({"username":"seller2","password":"seller2pw"})").status == 200, "sites: the owner signs in on its address");
+    Check(shop.Get("/api/me").Ok(), "sites: the session works there");
+    Client shopAdmin{kPanelPort, "mb_owner", admin.cookie, "shop.test", "/manage"};
+    Check(shopAdmin.Get("/api/me").status == 401, "sites: a session of another owner is not valid there");
+    Http page = shop.Get("/");
+    Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "sites: the panel page is served under its path");
+    Client shopNoSlash{kPanelPort, "mb_owner", "", "shop.test", ""};
+    Check(shopNoSlash.Get("/manage").status == 301, "sites: /manage redirects to /manage/");
+
+    Client shopPortal{kPanelPort, "mb_user", "", "shop.test", ""};
+    Check(shopPortal.Get("/").raw.find("portal.js") != std::string::npos, "sites: the portal page is served on the domain root");
+    Check(shopPortal.Post("/api/login", R"({"username":"carl","password":"same"})").status == 200, "sites: no seller name needed, the address tells it");
+    Check(shopPortal.Get("/api/me").json.Get("data").Get("username").AsString() == "carl", "sites: it is the user of that owner");
+    admin.Post("/api/users", R"({"username":"dave","password":"davepw"})");
+    Client shopDave{kPanelPort, "mb_user", "", "shop.test", ""};
+    Check(shopDave.Post("/api/login", R"({"username":"dave","password":"davepw"})").status == 401, "sites: a user of another owner cannot sign in there");
+    Client defaultDave = Portal();
+    Check(defaultDave.Post("/api/login", R"({"username":"dave","password":"davepw"})").status == 200, "sites: the default portal still takes everybody");
+
+    // ---- a disabled owner: its routers leave RADIUS, nobody of it can sign in
+    r = seller.Post("/api/routers", R"({"name":"sr","address":"10.9.9.9","secret":"s"})");
+    Check(r.status == 201, "owner router created");
+    auto cacheHas = [&](bool expected) {
+        for (int i = 0; i < 100; ++i) {
+            bool has = false;
+            for (const auto &router : routers.Cache().All())
+                has = has || router->address == "10.9.9.9";
+            if (has == expected)
+                return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return false;
+    };
+    Check(cacheHas(true), "the router is known");
+    Check(admin.Put("/api/owners/" + std::to_string(seller2Id), R"({"enable":false})").status == 200, "owner disabled");
+    Check(cacheHas(false), "...its routers are gone from the router list");
+    Check(seller.Get("/api/me").status == 401, "...its sign-in ended");
+    Check(shopPortal.Get("/api/me").status == 401, "...and the sign-ins of its users");
+    Client late{kPanelPort, "mb_user", "", "shop.test", ""};
+    Check(late.Post("/api/login", R"({"username":"carl","password":"same"})").status == 401, "...its users cannot sign in");
+    Check(admin.Put("/api/owners/" + std::to_string(seller2Id), R"({"enable":true})").status == 200, "owner enabled again");
+    Check(cacheHas(true), "...its routers are back");
+    seller.cookie.clear();
+    seller.Post("/api/login", R"({"username":"seller2","password":"seller2pw"})");
 
     // ---- disable user, delete things
     Check(admin.Put("/api/users/" + std::to_string(aliceId), R"({"enable":false})").status == 200, "user disabled");

@@ -20,6 +20,8 @@ public:
     void Kill(OnlineSession &session, const std::string &cause);
     // Every online session of a user (the panel disables or deletes a user, or a profile changes). Value: how many.
     size_t KillUser(int64_t userId, const std::string &cause);
+    // Every online session of an owner's users (owner disabled or deleted).
+    size_t KillOwner(int64_t ownerId, const std::string &cause);
 
     // Closes the database row of a session (reactor thread; result ignored on purpose, it is only a log of the past).
     void CloseRow(const OnlineSession &session, const std::string &cause);

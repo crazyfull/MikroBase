@@ -4,7 +4,8 @@
 
 namespace mikrobase {
 
-static const char *OwnerColumns = "id, username, password_hash, name, enable, is_main, default_password, created_at";
+static const char *OwnerColumns = "id, username, password_hash, name, enable, is_main, default_password, created_at, "
+                                  "panel_host, panel_path, portal_host, portal_path";
 
 static Owner MapOwner(const DatabaseResult &result, size_t row)
 {
@@ -17,6 +18,10 @@ static Owner MapOwner(const DatabaseResult &result, size_t row)
     owner.isMain = result.At(row, "is_main").AsBool();
     owner.defaultPassword = result.At(row, "default_password").AsBool();
     owner.createdAt = result.At(row, "created_at").AsInt64();
+    owner.panelHost = result.At(row, "panel_host").AsString();
+    owner.panelPath = result.At(row, "panel_path").AsString();
+    owner.portalHost = result.At(row, "portal_host").AsString();
+    owner.portalPath = result.At(row, "portal_path").AsString();
     return owner;
 }
 
@@ -74,6 +79,15 @@ void OwnerRepository::Authenticate(const std::string &username, const std::strin
 void OwnerRepository::Update(int64_t id, const std::string &name, bool enable, RepositoryCallback<int64_t> callback)
 {
     ExecuteForCount(DatabaseStatement("UPDATE owners SET name = ?, enable = ? WHERE id = ?", {name, enable, id}),
+                    std::move(callback));
+}
+
+void OwnerRepository::UpdateSites(int64_t id, const std::string &panelHost, const std::string &panelPath,
+                                  const std::string &portalHost, const std::string &portalPath,
+                                  RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("UPDATE owners SET panel_host = ?, panel_path = ?, portal_host = ?, portal_path = ? WHERE id = ?",
+                                      {panelHost, panelPath, portalHost, portalPath, id}),
                     std::move(callback));
 }
 

@@ -91,18 +91,28 @@ callbacks return to it with `Post()`).
 **Router address `0.0.0.0` (any IP):** serves every sender that has no router of its own (exact addresses win). It uses the default
 RAS of libEZRadius (`EZRASList::SetDefaultRAS`). The real router address for Disconnect-Requests is taken from the accounting packets.
 
+## Release builds
+
+Actions -> *Build static binary and release* -> Run workflow (manual): builds the static binary for x86_64 and aarch64, runs the tests and, when a tag such as `v0.1.0` is given, publishes a GitHub release with both archives and checksums.
+
 ## Running, web API and UI (`src/App`, `src/Web`, `ui/`)
 
     ./mikrobase [--config mikrobase.conf]
 
 First start creates `mikrobase.db` (SQLite) and the owner `admin` / `admin`; the panel asks you to change it.
 `mikrobase.conf` (`key = value`, optional) holds what is needed before the database is open: `db.type`, `db.sqlite_path`,
-`db.postgres`, `listen`, `web.https_port`, `web.user_https_port`, `tls.cert`, `tls.key`. Ports of RADIUS and the web
+`db.postgres`, `listen`, `web.https_port`, `tls.cert`, `tls.key`. Ports of RADIUS and the web
 servers are in the settings table (Settings page, main owner only; restart to apply).
 
-* Owner panel: `http://host:8080/` (owners, routers, profiles, users, online users, settings). Cookie `mb_owner`.
-* User portal: `http://host:8081/` on its own port: the customer signs in with username and password and sees time
-  and download / upload left, sessions, and can change the password. Cookie `mb_user`.
+* One web port (`web.port`, default 8080; only the main owner changes it, in Settings) serves the owner panels and the user portals of all owners.
+  Defaults: owner panel at `/`, user portal at `/portal/` (customers also enter the name of their seller there).
+* Every owner can give its owner panel and its user portal a **domain / sub-domain and a path** (page "My addresses",
+  `GET/PUT /api/me/sites`; the main owner sets them for any owner under Owners). The `Host` header and the path tell which
+  owner a request is for, so e.g. `panel.shop.com/manage` and `my.shop.com/` need no extra port, a customer needs no seller
+  name, and a sign-in on one owner's address is not valid on another's (cookies are also limited to the path). Point the DNS
+  record of the domain to the server; for HTTPS put a reverse proxy in front (or use `web.https_port`).
+* User portal: the customer signs in with username and password and sees time and download / upload left, sessions, and can change the password.
+* Disabling an owner removes its routers from RADIUS, disconnects its online users and ends every sign-in of it and of its users.
 * Everything the UI does is a JSON API under `/api/...` (`{ok, data}` / `{ok:false, error}`), see the controllers in `src/Web`.
 * The UI in `ui/` is plain JavaScript, compiled into the executable by `scripts/EmbedAssets.py` (no files next to the binary).
 * Login attempts are throttled; cookies are HttpOnly + SameSite=Strict; the CSP forbids inline script and style.
