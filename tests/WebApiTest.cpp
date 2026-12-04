@@ -13,6 +13,7 @@
 #include "Json/JsonParser.h"
 #include "Schema/DatabaseSeeder.h"
 #include "Schema/SchemaMigrator.h"
+#include "Web/UiAssets.h"
 #include "Web/WebServices.h"
 
 using namespace mikrobase;
@@ -156,9 +157,24 @@ static void TestServices()
     panel.httpPort = kPanelPort;
     portal.httpPort = kPortalPort;
     WebServices services(context, panel, portal);
+    AssetBundle panelAssets, portalAssets;
+    RegisterPanelAssets(panelAssets);
+    RegisterPortalAssets(portalAssets);
+    services.ServePanelAssets(panelAssets);
+    services.ServePortalAssets(portalAssets);
     Check(services.Start(error), "web servers started: " + error);
 
     Client admin{kPanelPort, "mb_owner", ""};
+
+    // ---- the embedded UI
+    {
+        Client anon{kPanelPort, "mb_owner", ""}, anonPortal{kPortalPort, "mb_user", ""};
+        Http page = anon.Get("/");
+        Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "panel page is served");
+        Check(anon.Get("/app.js").status == 200 && anon.Get("/res/style.css").status == 200 && anon.Get("/res/mb.js").status == 200, "panel scripts and styles are served");
+        Check(anonPortal.Get("/").status == 200 && anonPortal.Get("/portal.js").status == 200, "portal page is served");
+        Check(anon.Get("/nothing.js").status == 404, "unknown file: 404");
+    }
 
     // ---- owner sign-in
     Check(admin.Get("/api/me").status == 401, "no session: 401");

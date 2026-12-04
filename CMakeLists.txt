@@ -118,7 +118,23 @@ target_link_libraries(MikroBaseDrivers INTERFACE
 file(GLOB_RECURSE MIKROBASE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
 list(FILTER MIKROBASE_SOURCES EXCLUDE REGEX "/src/main\\.cpp$")
 
-add_library(MikroBaseCore STATIC ${MIKROBASE_SOURCES})
+# The web UI (ui/) is compiled into the executable
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB_RECURSE MIKROBASE_UI_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ui/*")
+set(MIKROBASE_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+set(MIKROBASE_PANEL_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/PanelAssets.cpp")
+set(MIKROBASE_PORTAL_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/PortalAssets.cpp")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+add_custom_command(OUTPUT "${MIKROBASE_PANEL_CPP}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" "${MIKROBASE_PANEL_CPP}"
+            RegisterPanelAssets "/res=${MIKROBASE_UI_DIR}/shared/res" "/=${MIKROBASE_UI_DIR}/panel"
+    DEPENDS ${MIKROBASE_UI_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" VERBATIM)
+add_custom_command(OUTPUT "${MIKROBASE_PORTAL_CPP}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" "${MIKROBASE_PORTAL_CPP}"
+            RegisterPortalAssets "/res=${MIKROBASE_UI_DIR}/shared/res" "/=${MIKROBASE_UI_DIR}/portal"
+    DEPENDS ${MIKROBASE_UI_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/EmbedAssets.py" VERBATIM)
+
+add_library(MikroBaseCore STATIC ${MIKROBASE_SOURCES} "${MIKROBASE_PANEL_CPP}" "${MIKROBASE_PORTAL_CPP}")
 target_include_directories(MikroBaseCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(MikroBaseCore SYSTEM PUBLIC "${MIKROBASE_BORINGSSL_DIR}/include")
 target_link_libraries(MikroBaseCore PUBLIC MikroBaseDrivers EZRadius RizWEB netRector
