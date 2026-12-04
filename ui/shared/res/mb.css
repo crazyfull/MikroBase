@@ -24,3 +24,8 @@ th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 .sidebar-offcanvas { transition: none; }
 @media (max-width: 991px) { .sidebar-offcanvas.active { box-shadow: 0 0 14px 6px #0000006e; } }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.card-title { text-transform: none; }
+.navbar .nav-link { white-space: nowrap; }
+.navbar-nav-right { gap: 18px; align-items: center; }
+select.form-control, select.form-select { border: 1px solid rgba(255,255,255,.15); background: #1a1d28; color: #e5e7eb; padding: 10px 12px; }

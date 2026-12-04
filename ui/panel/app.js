@@ -87,7 +87,7 @@
   async function start() {
     try { routerNames = {}; (await api('GET', '/api/routers')).forEach((r) => { routerNames[r.id] = r.name; }); } catch (e) { return fail(e); }
     layout();
-    if (!location.hash || location.hash === '#/' || location.hash === '#') location.hash = '#/dashboard';
+    if (!location.hash || location.hash === '#/' || location.hash === '#') { location.hash = '#/dashboard'; return; }   // hashchange runs route()
     route();
   }
 
@@ -99,7 +99,10 @@
     const parts = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
     const name = parts[0];
     for (const item of sidebar.querySelectorAll('.menu-items')) item.classList.toggle('active', item.dataset.route === name);
-    clear(content);
+    // a fresh container per navigation: a slow page that finishes late writes into a detached one
+    const fresh = h('div', { class: 'content-wrapper' });
+    content.replaceWith(fresh);
+    content = fresh;
     const page = pages[name] || pages.dashboard;
     if ((name === 'owners' || name === 'settings') && !me.isMain) { content.appendChild(h('div', { class: 'alert alert-danger' }, 'Only the main owner can open this page.')); return; }
     Promise.resolve(page(parts.slice(1))).catch(fail);
