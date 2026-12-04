@@ -2,6 +2,7 @@
 #define MIKROBASE_EXPIRYMONITOR_H
 
 #include "RadiusContext.h"
+#include "ProfileSwitcher.h"
 #include "SessionTerminator.h"
 
 namespace mikrobase {
@@ -12,20 +13,27 @@ namespace mikrobase {
 class ExpiryMonitor
 {
 public:
-    ExpiryMonitor(RadiusContext &context, SessionTerminator &terminator) : m_context(context), m_terminator(terminator) {}
+    ExpiryMonitor(RadiusContext &context, SessionTerminator &terminator, ProfileSwitcher &switcher)
+        : m_context(context), m_terminator(terminator), m_switcher(switcher)
+    {
+    }
     ~ExpiryMonitor() { Stop(); }
     ExpiryMonitor(const ExpiryMonitor &) = delete;
     ExpiryMonitor &operator=(const ExpiryMonitor &) = delete;
 
     void Start();
     void Stop();
+    void FlushStats();  // saves the changed router counters
     void Tick();        // one round; public so tests can run it without waiting
 
 private:
     RadiusContext &m_context;
     SessionTerminator &m_terminator;
+    ProfileSwitcher &m_switcher;
     int m_timer = -1;
     int64_t m_lastCleanup = 0;
+    int64_t m_lastFlush = 0;
+    int64_t m_lastExpire = 0;
 };
 
 } // namespace mikrobase

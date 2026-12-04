@@ -3,7 +3,7 @@
 namespace mikrobase {
 
 static const char *ProfileColumns =
-    "id, owner_id, name, name_for_users, validity_seconds, start_with, download_limit, upload_limit, rate_limit";
+    "id, owner_id, name, name_for_users, validity_seconds, start_with, download_limit, upload_limit, total_limit, rate_limit";
 
 static Profile MapProfile(const DatabaseResult &result, size_t row)
 {
@@ -16,13 +16,14 @@ static Profile MapProfile(const DatabaseResult &result, size_t row)
     profile.startWith = ParseStartWith(result.At(row, "start_with").AsString());
     profile.downloadLimit = result.At(row, "download_limit").AsInt64();
     profile.uploadLimit = result.At(row, "upload_limit").AsInt64();
+    profile.totalLimit = result.At(row, "total_limit").AsInt64();
     profile.rateLimit = result.At(row, "rate_limit").AsString();
     return profile;
 }
 
 static bool IsValid(const Profile &profile)
 {
-    return !profile.name.empty() && profile.validitySeconds >= 0 && profile.downloadLimit >= 0 && profile.uploadLimit >= 0;
+    return !profile.name.empty() && profile.validitySeconds >= 0 && profile.downloadLimit >= 0 && profile.uploadLimit >= 0 && profile.totalLimit >= 0;
 }
 
 void ProfileRepository::Create(const Profile &profile, RepositoryCallback<int64_t> callback)
@@ -32,10 +33,10 @@ void ProfileRepository::Create(const Profile &profile, RepositoryCallback<int64_
         return;
     }
     InsertReturningId(DatabaseStatement("INSERT INTO profiles(owner_id, name, name_for_users, validity_seconds, start_with, "
-                                        "download_limit, upload_limit, rate_limit) VALUES(?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                                        "download_limit, upload_limit, total_limit, rate_limit) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                                         {profile.ownerId, profile.name, profile.nameForUsers, profile.validitySeconds,
                                          StartWithName(profile.startWith), profile.downloadLimit, profile.uploadLimit,
-                                         profile.rateLimit}),
+                                         profile.totalLimit, profile.rateLimit}),
                       std::move(callback));
 }
 
@@ -46,10 +47,10 @@ void ProfileRepository::Update(const Profile &profile, RepositoryCallback<int64_
         return;
     }
     ExecuteForCount(DatabaseStatement("UPDATE profiles SET name = ?, name_for_users = ?, validity_seconds = ?, start_with = ?, "
-                                      "download_limit = ?, upload_limit = ?, rate_limit = ? WHERE id = ? AND owner_id = ?",
+                                      "download_limit = ?, upload_limit = ?, total_limit = ?, rate_limit = ? WHERE id = ? AND owner_id = ?",
                                       {profile.name, profile.nameForUsers, profile.validitySeconds,
                                        StartWithName(profile.startWith), profile.downloadLimit, profile.uploadLimit,
-                                       profile.rateLimit, profile.id, profile.ownerId}),
+                                       profile.totalLimit, profile.rateLimit, profile.id, profile.ownerId}),
                     std::move(callback));
 }
 

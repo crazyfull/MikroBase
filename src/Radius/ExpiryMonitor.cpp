@@ -20,6 +20,12 @@ void ExpiryMonitor::Stop()
     }
 }
 
+void ExpiryMonitor::FlushStats()
+{
+    for (const RouterStats &stats : m_context.routerStats.TakeChanged())
+        m_context.routers.SaveStats(stats, [](RepositoryResult<int64_t> &&) {});
+}
+
 void ExpiryMonitor::Tick()
 {
     const int64_t now = static_cast<int64_t>(std::time(nullptr));
@@ -30,17 +36,24 @@ void ExpiryMonitor::Tick()
         if (session->MustEnd(now, cause))
             due.emplace_back(session, cause);
     }
-    bool anyExpired = false;
-    for (auto &entry : due) {
-        if (entry.second == "Session-Timeout")
-            anyExpired = true;
-        m_terminator.Kill(*entry.first, entry.second);
+    // a finished profile moves the user to the next waiting one (no disconnect) or ends the session
+    for (auto &entry : due)
+        m_switcher.Finished(*entry.first, entry.second);
+
+    // marks finished profiles of users that are offline too
+    if (now - m_lastExpire >= 60) {
+        m_lastExpire = now;
+        m_context.userProfiles.ExpireFinished(now, [](RepositoryResult<int64_t> &&) {});
     }
-    if (anyExpired)
-        m_context.userProfiles.ExpireDue(now, [](RepositoryResult<int64_t> &&) {});
 
     for (SessionTable::Killed &killed : m_context.table.PruneKilled(now))
         m_terminator.CloseRow(killed.session, killed.cause);
+
+    // the counters of the routers are saved every 30 seconds
+    if (now - m_lastFlush >= 30) {
+        m_lastFlush = now;
+        FlushStats();
+    }
 
     // once an hour
     if (m_context.settings.sessionKeepSeconds > 0 && now - m_lastCleanup >= 3600) {

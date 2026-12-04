@@ -181,6 +181,7 @@ int Application::Main(int argc, char **argv)
     radiusSettings.authPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::AuthPort, 1812));
     radiusSettings.acctPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::AcctPort, 1813));
     radiusSettings.interimSeconds = IntSetting(values, SettingKeys::InterimSeconds, 60);
+    radiusSettings.maxSessionsPerUser = IntSetting(values, SettingKeys::MaxSessionsPerUser, 100);
     radiusSettings.sessionKeepSeconds = static_cast<int64_t>(IntSetting(values, SettingKeys::SessionKeepDays, 90)) * 86400;
 
     std::signal(SIGINT, OnSignal);

@@ -58,9 +58,9 @@ static void TestSchema(Database &db)
     SchemaMigrator migrator(db);
     std::string error;
     Check(migrator.Migrate(error), "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 2, "schema version is 2");
+    Check(migrator.CurrentVersion(error) == 3, "schema version is 3");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 2, "schema version is still 2");
+    Check(migrator.CurrentVersion(error) == 3, "schema version is still 3");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -268,14 +268,14 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
 
     auto assigned = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, aliId.value, monthlyId.value, cb); });
     Check(assigned.ok && assigned.value > 0, "assign a first-auth profile: " + assigned.error);
-    auto current = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    auto current = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, static_cast<int64_t>(std::time(nullptr)), cb); });
     Check(current.value && current.value->status == UserProfileStatus::Waiting && current.value->downloadRemaining == 10000 &&
               current.value->uploadRemaining == UserProfile::Unlimited && current.value->expiresAt == 0,
           "it waits for the first authentication, with the limits as remaining amounts");
 
     auto started = Await<int64_t>([&](auto cb) { userProfiles.Start(assigned.value, monthly.validitySeconds, cb); });
     auto startedAgain = Await<int64_t>([&](auto cb) { userProfiles.Start(assigned.value, monthly.validitySeconds, cb); });
-    auto running = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    auto running = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, static_cast<int64_t>(std::time(nullptr)), cb); });
     Check(started.ok && started.value == 1 && startedAgain.value == 0 && running.value && running.value->status == UserProfileStatus::Active &&
               running.value->expiresAt > running.value->startedAt,
           "Start() activates it once and sets the expiry");
@@ -284,12 +284,16 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
           "remaining time is computed from the expiry");
 
     Await<int64_t>([&](auto cb) { userProfiles.AddUsage(assigned.value, 4000, 123456, cb); });
-    auto used = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
+    auto used = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, static_cast<int64_t>(std::time(nullptr)), cb); });
     Check(used.value && used.value->downloadRemaining == 6000 && used.value->uploadRemaining == UserProfile::Unlimited,
           "usage lowers the remaining download, an unlimited upload stays unlimited");
     Await<int64_t>([&](auto cb) { userProfiles.AddUsage(assigned.value, 999999, 0, cb); });
-    auto exhausted = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, cb); });
-    Check(exhausted.value && exhausted.value->downloadRemaining == 0, "the remaining download never goes below 0");
+    auto exhausted = Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(aliId.value, cb); });
+    Check(exhausted.ok && exhausted.value.size() == 1 && exhausted.value[0].downloadRemaining == 0 &&
+              exhausted.value[0].status == UserProfileStatus::Expired,
+          "the remaining download never goes below 0 and an exhausted profile is expired");
+    auto noneUsable = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliId.value, static_cast<int64_t>(std::time(nullptr)), cb); });
+    Check(noneUsable.ok && !noneUsable.value, "an exhausted profile is not usable any more");
 
     auto daily = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, aliId.value, immediateId.value, cb); });
     auto all = Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(aliId.value, cb); });
@@ -297,8 +301,8 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
               all.value[1].downloadRemaining == UserProfile::Unlimited && all.value[1].expiresAt > 0,
           "an 'assigned' profile is active at once");
 
-    auto expired = Await<int64_t>([&](auto cb) { userProfiles.ExpireDue(running.value->expiresAt + 1, cb); });
-    Check(expired.ok && expired.value == 2, "ExpireDue() expires the active profiles whose validity is over");
+    auto expired = Await<int64_t>([&](auto cb) { userProfiles.ExpireFinished(running.value->expiresAt + 1, cb); });
+    Check(expired.ok && expired.value == 1, "ExpireFinished() expires the active profiles whose validity is over");
 
     auto deleteUsedProfile = Await<int64_t>([&](auto cb) { profiles.Delete(ownerA, monthlyId.value, cb); });
     Check(!deleteUsedProfile.ok, "a profile that is given to a user cannot be deleted");

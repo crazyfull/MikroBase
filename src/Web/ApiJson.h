@@ -17,7 +17,9 @@ class ApiJson
 public:
     static JsonValue FromOwner(const Owner &owner);
     static JsonValue SitesOf(const Owner &owner);                        // never contains the password hash
-    static JsonValue FromUser(const User &user);                           // the owner sees the password of its users
+    static JsonValue FromUser(const User &user);
+    // "rateUpload" / "rateDownload" taken from a MikroTik rate limit text
+    static void SetRates(JsonValue &json, const std::string &rateLimit);                           // the owner sees the password of its users
     static JsonValue FromRouter(const Router &router);
     static JsonValue FromProfile(const Profile &profile);
     static JsonValue FromSession(const SessionRecord &session);

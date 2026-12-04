@@ -350,8 +350,8 @@ static void TestService()
         return count;
     };
     auto remaining = [&]() {
-        auto current = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(aliceId, cb); });
-        return current.value ? current.value->downloadRemaining : -2;
+        auto all = Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(aliceId, cb); });
+        return !all.value.empty() ? all.value[0].downloadRemaining : -2;
     };
 
     // ---- Access-Request
@@ -370,7 +370,7 @@ static void TestService()
     r = Access(h, "alice", "bad", "mschapv2");
     Check(r.ok && r.type == ACCESS_REJECT, "MS-CHAPv2 with a wrong password is rejected");
     r = Access(h, "bob", "pw1");
-    Check(r.ok && r.type == ACCESS_REJECT && r.message == "No profile", "user without a profile is rejected");
+    Check(r.ok && r.type == ACCESS_REJECT && r.message == "No active profile", "user without a profile is rejected");
     r = Access(h, "carol", "pw1");
     Check(r.ok && r.type == ACCESS_REJECT && r.message == "Account disabled", "disabled user is rejected");
     r = Access(h, "carol", "bad");
@@ -416,7 +416,7 @@ static void TestService()
     Check(WaitUntil([&] { return h.DisconnectCount() == 2; }) && h.Disconnect(1) == "alice/s2",
           "the monitor disconnects a session whose download is used up");
     r = Access(h, "alice", "pw1");
-    Check(r.ok && r.type == ACCESS_REJECT && r.message == "Download limit reached", "login is refused once the download is used up");
+    Check(r.ok && r.type == ACCESS_REJECT && r.message == "No active profile", "login is refused once the download is used up (the profile is expired)");
     r = Acct(h, 2, "alice", "s2", 0, 710);
     Check(WaitUntil([&] { return online() == 0; }), "nothing is online at the end");
 
@@ -445,7 +445,7 @@ static void TestService()
     Check(Await<int64_t>([&](auto cb) { routers.Update(any, cb); }).ok, "router changed to 0.0.0.0");
     h.Run([&] { service->RoutersChanged(); });
     r = Access(h, "bob", "pw1");
-    Check(r.ok && r.type == ACCESS_REJECT && r.message == "No profile", "the 0.0.0.0 router answers a sender without its own router");
+    Check(r.ok && r.type == ACCESS_REJECT && r.message == "No active profile", "the 0.0.0.0 router answers a sender without its own router");
     any.address = "10.9.9.9";
     Await<int64_t>([&](auto cb) { routers.Update(any, cb); });
     h.Run([&] { service->RoutersChanged(); });

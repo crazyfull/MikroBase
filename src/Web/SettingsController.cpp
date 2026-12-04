@@ -21,6 +21,7 @@ const std::map<std::string, Rule> &Rules()
         {SettingKeys::WebPort, {1, 65535}},
         {SettingKeys::InterimSeconds, {10, 3600}},
         {SettingKeys::SessionKeepDays, {0, 3650}},
+        {SettingKeys::MaxSessionsPerUser, {10, 100000}},
     };
     return rules;
 }

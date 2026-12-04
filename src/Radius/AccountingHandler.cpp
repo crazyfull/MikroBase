@@ -59,10 +59,13 @@ void AccountingHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &fr
 {
     EZResponse response;
     response.Send(ACCOUNTING_RESPONSE, &from);
+    m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::AcctRequest);
 
     AttrValue status = request.getAttribute(ACCT_STATUS_TYPE);
-    if (!status.valid)
+    if (!status.valid) {
+        m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::BadRequest);
         return;
+    }
     const int type = static_cast<int>(status.intValue);
     if (type != AcctStart && type != AcctStop && type != AcctInterim)
         return;     // Accounting-On / Off and others carry no session of ours
@@ -83,8 +86,10 @@ void AccountingHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &fr
         if (report->terminateCause.empty())
             report->terminateCause = "Cause-" + std::to_string(cause.intValue);
     }
-    if (report->acctSessionId.empty() || report->username.empty())
+    if (report->acctSessionId.empty() || report->username.empty()) {
+        m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::BadRequest);
         return;
+    }
 
     const int64_t routerId = router->id;
     OnlineSession *session = m_context.table.Find(routerId, report->acctSessionId);
@@ -120,7 +125,7 @@ void AccountingHandler::Create(const std::shared_ptr<Report> &report)
         if (!found.ok || !found.value)
             return;
         auto user = std::make_shared<User>(std::move(*found.value));
-        m_context.userProfiles.FindCurrent(user->id, [this, report, user](RepositoryResult<std::optional<UserProfile>> &&current) {
+        m_context.userProfiles.FindCurrent(user->id, Now(), [this, report, user](RepositoryResult<std::optional<UserProfile>> &&current) {
             std::optional<UserProfile> userProfile;
             if (current.ok)
                 userProfile = std::move(current.value);
@@ -145,6 +150,7 @@ void AccountingHandler::Create(const std::shared_ptr<Report> &report)
                     session.userProfileId = userProfile->id;
                     session.remainingDownload = userProfile->downloadRemaining;
                     session.remainingUpload = userProfile->uploadRemaining;
+                    session.remainingTotal = userProfile->totalRemaining;
                     session.expiresAt = userProfile->expiresAt;
                 }
 
@@ -243,11 +249,12 @@ void AccountingHandler::Restore(const SessionRecord &record)
         session.nasIp = router->address;    // for the any-address router the next packet tells the real address
 
     auto stored = std::make_shared<OnlineSession>(std::move(session));
-    m_context.userProfiles.FindCurrent(record.userId, [this, stored](RepositoryResult<std::optional<UserProfile>> &&current) {
+    m_context.userProfiles.FindCurrent(record.userId, Now(), [this, stored](RepositoryResult<std::optional<UserProfile>> &&current) {
         if (current.ok && current.value) {
             stored->userProfileId = current.value->id;
             stored->remainingDownload = current.value->downloadRemaining;
             stored->remainingUpload = current.value->uploadRemaining;
+            stored->remainingTotal = current.value->totalRemaining;
             stored->expiresAt = current.value->expiresAt;
         }
         m_context.Post([this, stored] {

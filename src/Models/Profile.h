@@ -26,6 +26,7 @@ struct Profile
     StartWith startWith = StartWith::FirstAuth;
     int64_t downloadLimit = 0;       // bytes in total; 0 = unlimited
     int64_t uploadLimit = 0;         // bytes in total; 0 = unlimited
+    int64_t totalLimit = 0;          // download + upload together, bytes; 0 = unlimited
     std::string rateLimit;           // MikroTik "rx/tx" text such as "10M/20M"; empty = none
 };
 

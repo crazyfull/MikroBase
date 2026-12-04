@@ -1,8 +1,25 @@
 #include "UserRepository.h"
 
+#include <cctype>
+
 namespace mikrobase {
 
-static const char *UserColumns = "id, owner_id, username, password, shared_users, enable, comment, created_at";
+static const char *UserColumns = "id, owner_id, username, password, shared_users, enable, description, phone, email, telegram, "
+                                 "total_download, total_upload, total_uptime, created_at";
+
+// User names are compared in lower case without surrounding blanks everywhere (panel, portal, RADIUS).
+std::string UserRepository::NormalizeUsername(const std::string &name)
+{
+    size_t begin = 0, end = name.size();
+    while (begin < end && std::isspace(static_cast<unsigned char>(name[begin])))
+        ++begin;
+    while (end > begin && std::isspace(static_cast<unsigned char>(name[end - 1])))
+        --end;
+    std::string text = name.substr(begin, end - begin);
+    for (char &c : text)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
 
 static User MapUser(const DatabaseResult &result, size_t row)
 {
@@ -13,34 +30,44 @@ static User MapUser(const DatabaseResult &result, size_t row)
     user.password = result.At(row, "password").AsString();
     user.sharedUsers = static_cast<int>(result.At(row, "shared_users").AsInt64());
     user.enable = result.At(row, "enable").AsBool();
-    user.comment = result.At(row, "comment").AsString();
+    user.description = result.At(row, "description").AsString();
+    user.phone = result.At(row, "phone").AsString();
+    user.email = result.At(row, "email").AsString();
+    user.telegram = result.At(row, "telegram").AsString();
+    user.totalDownload = result.At(row, "total_download").AsInt64();
+    user.totalUpload = result.At(row, "total_upload").AsInt64();
+    user.totalUptime = result.At(row, "total_uptime").AsInt64();
     user.createdAt = result.At(row, "created_at").AsInt64();
     return user;
 }
 
-void UserRepository::Create(const User &user, RepositoryCallback<int64_t> callback)
+void UserRepository::Create(const User &input, RepositoryCallback<int64_t> callback)
 {
+    User user = input;
+    user.username = NormalizeUsername(user.username);
     if (user.username.empty() || user.sharedUsers < 1) {
         callback(RepositoryResult<int64_t>::Failure("username is required and shared users must be at least 1"));
         return;
     }
-    InsertReturningId(DatabaseStatement("INSERT INTO users(owner_id, username, password, shared_users, enable, comment, created_at) "
-                                        "VALUES(?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    InsertReturningId(DatabaseStatement("INSERT INTO users(owner_id, username, password, shared_users, enable, description, phone, email, telegram, created_at) "
+                                        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                                         {user.ownerId, user.username, user.password, user.sharedUsers, user.enable,
-                                         user.comment, Now()}),
+                                         user.description, user.phone, user.email, user.telegram, Now()}),
                       std::move(callback));
 }
 
-void UserRepository::Update(const User &user, RepositoryCallback<int64_t> callback)
+void UserRepository::Update(const User &input, RepositoryCallback<int64_t> callback)
 {
+    User user = input;
+    user.username = NormalizeUsername(user.username);
     if (user.username.empty() || user.sharedUsers < 1) {
         callback(RepositoryResult<int64_t>::Failure("username is required and shared users must be at least 1"));
         return;
     }
-    ExecuteForCount(DatabaseStatement("UPDATE users SET username = ?, password = ?, shared_users = ?, enable = ?, comment = ? "
-                                      "WHERE id = ? AND owner_id = ?",
-                                      {user.username, user.password, user.sharedUsers, user.enable, user.comment, user.id,
-                                       user.ownerId}),
+    ExecuteForCount(DatabaseStatement("UPDATE users SET username = ?, password = ?, shared_users = ?, enable = ?, description = ?, "
+                                      "phone = ?, email = ?, telegram = ? WHERE id = ? AND owner_id = ?",
+                                      {user.username, user.password, user.sharedUsers, user.enable, user.description,
+                                       user.phone, user.email, user.telegram, user.id, user.ownerId}),
                     std::move(callback));
 }
 
@@ -60,7 +87,7 @@ void UserRepository::FindByUsername(int64_t ownerId, const std::string &username
                                     RepositoryCallback<std::optional<User>> callback)
 {
     QueryOne<User>(DatabaseStatement(std::string("SELECT ") + UserColumns + " FROM users WHERE owner_id = ? AND username = ?",
-                                     {ownerId, username}),
+                                     {ownerId, NormalizeUsername(username)}),
                    MapUser, std::move(callback));
 }
 
@@ -118,7 +145,7 @@ void UserRepository::CountMatching(int64_t ownerId, const std::string &text, Rep
 void UserRepository::FindAllByUsername(const std::string &username, RepositoryCallback<std::vector<User>> callback)
 {
     QueryRows<User>(DatabaseStatement(std::string("SELECT ") + UserColumns + " FROM users WHERE username = ? ORDER BY id",
-                                      {username}),
+                                      {NormalizeUsername(username)}),
                     MapUser, std::move(callback));
 }
 
@@ -130,6 +157,12 @@ void UserRepository::ChangePassword(int64_t ownerId, int64_t id, const std::stri
         return;
     }
     ExecuteForCount(DatabaseStatement("UPDATE users SET password = ? WHERE id = ? AND owner_id = ?", {newPassword, id, ownerId}),
+                    std::move(callback));
+}
+
+void UserRepository::AddUptime(int64_t userId, int64_t seconds, RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("UPDATE users SET total_uptime = total_uptime + ? WHERE id = ?", {seconds, userId}),
                     std::move(callback));
 }
 

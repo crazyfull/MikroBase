@@ -18,6 +18,7 @@ void OnlineSession::ApplyTotals(int64_t download, int64_t upload, int64_t &delta
     if (userProfileId != 0) {
         Subtract(remainingDownload, deltaDownload);
         Subtract(remainingUpload, deltaUpload);
+        Subtract(remainingTotal, deltaDownload + deltaUpload);
     }
 }
 
@@ -35,6 +36,10 @@ bool OnlineSession::MustEnd(int64_t now, std::string &cause) const
     }
     if (remainingUpload == 0) {
         cause = "Upload-Limit";
+        return true;
+    }
+    if (remainingTotal == 0) {
+        cause = "Total-Limit";
         return true;
     }
     return false;

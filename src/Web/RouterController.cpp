@@ -19,15 +19,59 @@ void RouterController::Register(ApiRouter &router)
     using Access = ApiRouter::Access;
 
     router.Get("/api/routers", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) {
-        m_context.routers.ListByOwner(call->session->ownerId, [call](RepositoryResult<std::vector<Router>> &&result) {
+        m_context.routers.ListByOwner(call->session->ownerId, [this, call](RepositoryResult<std::vector<Router>> &&result) {
             if (!result.ok) {
                 ApiErrors::FromRepository(call, result.error);
                 return;
             }
             JsonValue items = JsonValue::MakeArray();
-            for (const Router &item : result.value)
-                items.Push(ApiJson::FromRouter(item));
+            for (const Router &item : result.value) {
+                JsonValue json = ApiJson::FromRouter(item);
+                RouterStats stats;
+                stats.routerId = item.id;
+                if (m_context.radius)
+                    stats = m_context.radius->Stats().Get(item.id);
+                JsonValue counters = JsonValue::MakeObject();
+                counters.Set("authRequests", stats.authRequests);
+                counters.Set("authAccepts", stats.authAccepts);
+                counters.Set("authRejects", stats.authRejects);
+                counters.Set("acctRequests", stats.acctRequests);
+                counters.Set("badRequests", stats.badRequests);
+                counters.Set("resetAt", stats.resetAt);
+                json.Set("stats", std::move(counters));
+                items.Push(std::move(json));
+            }
             call->Ok(std::move(items));
+        });
+    });
+
+    // zero the counters of one router, or of every router of the owner (id "all")
+    router.Post("/api/routers/:id/reset-stats", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) {
+        const std::string idText = call->Param("id");
+        int64_t id = 0;
+        const bool all = idText == "all";
+        if (!all && !call->ParamInt("id", id)) {
+            call->Fail(400, "Bad id");
+            return;
+        }
+        m_context.routers.ListByOwner(call->session->ownerId, [this, call, id, all](RepositoryResult<std::vector<Router>> &&result) {
+            if (!result.ok) {
+                ApiErrors::FromRepository(call, result.error);
+                return;
+            }
+            bool found = all;
+            for (const Router &item : result.value) {
+                if (all || item.id == id) {
+                    found = true;
+                    if (m_context.radius)
+                        m_context.radius->Stats().Reset(item.id);
+                }
+            }
+            if (!found) {
+                call->Fail(404, "No such router");
+                return;
+            }
+            call->Ok(JsonValue::MakeObject());
         });
     });
 

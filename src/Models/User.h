@@ -15,7 +15,13 @@ struct User
     std::string password;            // clear text: RADIUS needs it for CHAP and MS-CHAP
     int sharedUsers = 1;             // simultaneous sessions allowed
     bool enable = true;
-    std::string comment;
+    std::string description;
+    std::string phone;
+    std::string email;
+    std::string telegram;
+    int64_t totalDownload = 0;       // bytes, all time
+    int64_t totalUpload = 0;
+    int64_t totalUptime = 0;         // seconds online, all time
     int64_t createdAt = 0;
 };
 

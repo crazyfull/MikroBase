@@ -10,7 +10,8 @@ RadiusService::RadiusService(netrector::EpollReactor *reactor, UserRepository &u
       m_terminator(m_context),
       m_auth(m_context, m_terminator),
       m_accounting(m_context, m_terminator),
-      m_monitor(m_context, m_terminator)
+      m_switcher(m_context, m_terminator),
+      m_monitor(m_context, m_terminator, m_switcher)
 {
 }
 
@@ -39,6 +40,7 @@ bool RadiusService::Start(std::string &error)
     }
     m_monitor.Start();
     m_started = true;
+    LoadRouterStats();
     RestoreSessions();
     return true;
 }
@@ -48,9 +50,18 @@ void RadiusService::Stop()
     if (!m_started)
         return;
     m_started = false;
+    m_monitor.FlushStats();
     *m_context.alive = false;       // database callbacks that come later are dropped
     m_monitor.Stop();
     m_server.Stop();
+}
+
+void RadiusService::LoadRouterStats()
+{
+    m_context.routers.LoadStats([this](RepositoryResult<std::vector<RouterStats>> &&rows) {
+        if (rows.ok)
+            m_context.routerStats.Load(rows.value);
+    });
 }
 
 void RadiusService::RoutersChanged()

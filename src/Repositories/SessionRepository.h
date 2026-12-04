@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <map>
 #include <vector>
 
 #include "Models/SessionRecord.h"
@@ -41,6 +42,10 @@ public:
     void FindById(int64_t ownerId, int64_t id, RepositoryCallback<std::optional<SessionRecord>> callback);
 
     // Housekeeping: deletes ended sessions older than the time. Value: how many.
+    // Keeps only the newest `keep` ended sessions of the user (the active ones are never removed).
+    // Online sessions of each of these users (users without any are missing from the map).
+    void CountActiveByUsers(const std::vector<int64_t> &userIds, RepositoryCallback<std::map<int64_t, int64_t>> callback);
+    void TrimUser(int64_t userId, int64_t keep, RepositoryCallback<int64_t> callback);
     void DeleteEndedBefore(int64_t endedBefore, RepositoryCallback<int64_t> callback);
 };
 

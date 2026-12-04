@@ -18,6 +18,39 @@ static Router MapRouter(const DatabaseResult &result, size_t row)
     return router;
 }
 
+void RouterRepository::LoadStats(RepositoryCallback<std::vector<RouterStats>> callback)
+{
+    QueryRows<RouterStats>(
+        DatabaseStatement("SELECT router_id, auth_requests, auth_accepts, auth_rejects, acct_requests, bad_requests, reset_at "
+                          "FROM router_stats"),
+        [](const DatabaseResult &result, size_t row) {
+            RouterStats stats;
+            stats.routerId = result.At(row, "router_id").AsInt64();
+            stats.authRequests = result.At(row, "auth_requests").AsInt64();
+            stats.authAccepts = result.At(row, "auth_accepts").AsInt64();
+            stats.authRejects = result.At(row, "auth_rejects").AsInt64();
+            stats.acctRequests = result.At(row, "acct_requests").AsInt64();
+            stats.badRequests = result.At(row, "bad_requests").AsInt64();
+            stats.resetAt = result.At(row, "reset_at").AsInt64();
+            return stats;
+        },
+        std::move(callback));
+}
+
+void RouterRepository::SaveStats(const RouterStats &stats, RepositoryCallback<int64_t> callback)
+{
+    // a router deleted meanwhile makes the foreign key fail: the counters are of no use then
+    ExecuteForCount(
+        DatabaseStatement("INSERT INTO router_stats(router_id, auth_requests, auth_accepts, auth_rejects, acct_requests, "
+                          "bad_requests, reset_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(router_id) DO UPDATE SET "
+                          "auth_requests = excluded.auth_requests, auth_accepts = excluded.auth_accepts, "
+                          "auth_rejects = excluded.auth_rejects, acct_requests = excluded.acct_requests, "
+                          "bad_requests = excluded.bad_requests, reset_at = excluded.reset_at",
+                          {stats.routerId, stats.authRequests, stats.authAccepts, stats.authRejects, stats.acctRequests,
+                           stats.badRequests, stats.resetAt}),
+        std::move(callback));
+}
+
 void RouterRepository::Reload(RepositoryCallback<int64_t> callback)
 {
     // routers of a disabled owner are not loaded: RADIUS does not know them, so none of that owner's users can log in

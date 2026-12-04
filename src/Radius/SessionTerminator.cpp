@@ -52,8 +52,17 @@ void SessionTerminator::CloseRow(const OnlineSession &session, const std::string
 {
     if (!session.router)
         return;
+    const int64_t userId = session.userId;
+    const int64_t seconds = static_cast<int64_t>(std::time(nullptr)) - session.startedAt;
+    const int64_t keep = m_context.settings.maxSessionsPerUser;
     m_context.sessions.Close(session.router->id, session.acctSessionId, session.downloadTotal, session.uploadTotal, cause,
-                             [](RepositoryResult<int64_t> &&) {});
+                             [this, userId, seconds, keep](RepositoryResult<int64_t> &&) {
+                                 // the history of a user is a ring: only the newest sessions are kept
+                                 if (keep > 0)
+                                     m_context.sessions.TrimUser(userId, keep, [](RepositoryResult<int64_t> &&) {});
+                             });
+    if (seconds > 0)
+        m_context.users.AddUptime(userId, seconds, [](RepositoryResult<int64_t> &&) {});
 }
 
 } // namespace mikrobase

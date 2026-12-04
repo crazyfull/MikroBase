@@ -112,6 +112,40 @@ void SessionRepository::FindById(int64_t ownerId, int64_t id, RepositoryCallback
                             MapSession, std::move(callback));
 }
 
+void SessionRepository::CountActiveByUsers(const std::vector<int64_t> &userIds, RepositoryCallback<std::map<int64_t, int64_t>> callback)
+{
+    if (userIds.empty()) {
+        callback(RepositoryResult<std::map<int64_t, int64_t>>::Success({}));
+        return;
+    }
+    std::string marks;
+    std::vector<DatabaseValue> values;
+    for (int64_t id : userIds) {
+        marks += marks.empty() ? "?" : ", ?";
+        values.emplace_back(id);
+    }
+    Run(DatabaseStatement("SELECT user_id, COUNT(*) AS n FROM sessions WHERE active = 1 AND user_id IN (" + marks + ") GROUP BY user_id",
+                          std::move(values)),
+        [callback](DatabaseResult &&result) {
+            if (!result.Ok()) {
+                callback(RepositoryResult<std::map<int64_t, int64_t>>::Failure(result.Error()));
+                return;
+            }
+            std::map<int64_t, int64_t> counts;
+            for (size_t row = 0; row < result.RowCount(); ++row)
+                counts[result.At(row, "user_id").AsInt64()] = result.At(row, "n").AsInt64();
+            callback(RepositoryResult<std::map<int64_t, int64_t>>::Success(std::move(counts)));
+        });
+}
+
+void SessionRepository::TrimUser(int64_t userId, int64_t keep, RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("DELETE FROM sessions WHERE user_id = ? AND active = 0 AND id NOT IN "
+                                      "(SELECT id FROM sessions WHERE user_id = ? AND active = 0 ORDER BY id DESC LIMIT ?)",
+                                      {userId, userId, keep}),
+                    std::move(callback));
+}
+
 void SessionRepository::DeleteEndedBefore(int64_t endedBefore, RepositoryCallback<int64_t> callback)
 {
     ExecuteForCount(DatabaseStatement("DELETE FROM sessions WHERE active = 0 AND ended_at < ?", {endedBefore}),

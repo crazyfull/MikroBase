@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "Models/Router.h"
+#include "Models/RouterStats.h"
 #include "RepositoryBase.h"
 #include "RouterCache.h"
 
@@ -19,6 +20,10 @@ public:
     explicit RouterRepository(Database &database) : RepositoryBase(database) {}
 
     const RouterCache &Cache() const { return m_cache; }
+
+    // The saved counters of all routers / save the counters of one router (insert or update).
+    void LoadStats(RepositoryCallback<std::vector<RouterStats>> callback);
+    void SaveStats(const RouterStats &stats, RepositoryCallback<int64_t> callback);
 
     // Loads the routers of the enabled owners from the database into the cache. The callback value is the number of enabled routers.
     void Reload(RepositoryCallback<int64_t> callback);

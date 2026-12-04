@@ -17,6 +17,7 @@ struct UserProfileDetail
     int64_t validitySeconds = 0;
     int64_t downloadLimit = 0;       // bytes in the whole profile, 0 = unlimited
     int64_t uploadLimit = 0;
+    int64_t totalLimit = 0;
     std::string rateLimit;
 };
 

@@ -1,5 +1,6 @@
 #include "StatsController.h"
 
+#include <ctime>
 #include <mutex>
 
 #include "ApiErrors.h"
@@ -11,10 +12,11 @@ namespace {
 struct Gathering
 {
     std::mutex mutex;
-    int pending = 4;
+    int pending = 5;
     bool failed = false;
     std::string error;
-    int64_t users = 0, online = 0, routers = 0, profiles = 0;
+    int64_t users2 = 0, users = 0, online = 0, routers = 0, profiles = 0;
+    UserProfileRepository::UserStatusCounts status;
 };
 
 void Finish(const std::shared_ptr<ApiCall> &call, const std::shared_ptr<Gathering> &g, const RepositoryResult<int64_t> &part, int64_t Gathering::*field)
@@ -37,6 +39,18 @@ void Finish(const std::shared_ptr<ApiCall> &call, const std::shared_ptr<Gatherin
     data.Set("online", g->online);
     data.Set("routers", g->routers);
     data.Set("profiles", g->profiles);
+    auto group = [](const UserProfileRepository::UserStatusCounts::Group &item) {
+        JsonValue json = JsonValue::MakeObject();
+        json.Set("count", item.count);
+        json.Set("download", item.download);
+        json.Set("upload", item.upload);
+        return json;
+    };
+    data.Set("active", group(g->status.active));
+    data.Set("unused", group(g->status.unused));
+    data.Set("expired", group(g->status.expired));
+    data.Set("noProfile", group(g->status.noProfile));
+    data.Set("disabled", g->status.disabled);
     call->Ok(std::move(data));
 }
 }
@@ -51,6 +65,13 @@ void StatsController::Register(ApiRouter &router)
         m_context.routers.ListByOwner(ownerId, [call, g](RepositoryResult<std::vector<Router>> &&r) {
             Finish(call, g, r.ok ? RepositoryResult<int64_t>::Success(static_cast<int64_t>(r.value.size())) : RepositoryResult<int64_t>::Failure(r.error),
                    &Gathering::routers);
+        });
+        m_context.userProfiles.StatusCounts(ownerId, static_cast<int64_t>(std::time(nullptr)), [call, g](RepositoryResult<UserProfileRepository::UserStatusCounts> &&r) {
+            if (r.ok) {
+                std::lock_guard<std::mutex> lock(g->mutex);
+                g->status = r.value;
+            }
+            Finish(call, g, r.ok ? RepositoryResult<int64_t>::Success(0) : RepositoryResult<int64_t>::Failure(r.error), &Gathering::users2);
         });
         m_context.profiles.List(ownerId, [call, g](RepositoryResult<std::vector<Profile>> &&r) {
             Finish(call, g, r.ok ? RepositoryResult<int64_t>::Success(static_cast<int64_t>(r.value.size())) : RepositoryResult<int64_t>::Failure(r.error),

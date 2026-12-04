@@ -15,6 +15,7 @@ struct RadiusSettings
     int interimSeconds = 60;             // Acct-Interim-Interval given to routers: how often usage is stored
     int monitorSeconds = 10;             // how often the online sessions are checked for expiry
     int killedKeepSeconds = 300;         // how long MikroBase waits for the Stop of a session it disconnected
+    int maxSessionsPerUser = 100;        // the newest ended sessions kept per user (a ring); online ones are never removed
     int64_t sessionKeepSeconds = 0;      // ended sessions older than this are deleted; 0 = keep them
 };
 

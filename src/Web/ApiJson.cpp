@@ -29,6 +29,22 @@ JsonValue ApiJson::SitesOf(const Owner &owner)
     return json;
 }
 
+// MikroTik Rate-Limit is "rx/tx": rx is what the customer uploads, tx what the customer downloads.
+void ApiJson::SetRates(JsonValue &json, const std::string &rateLimit)
+{
+    std::string upload, download;
+    const size_t slash = rateLimit.find('/');
+    upload = rateLimit.substr(0, slash);
+    if (slash != std::string::npos) {
+        download = rateLimit.substr(slash + 1);
+        const size_t space = download.find(' ');       // extra parts (burst) are not split
+        if (space != std::string::npos)
+            download.resize(space);
+    }
+    json.Set("rateUpload", upload == "0" ? std::string() : upload);
+    json.Set("rateDownload", download == "0" ? std::string() : download);
+}
+
 JsonValue ApiJson::FromUser(const User &user)
 {
     JsonValue json = JsonValue::MakeObject();
@@ -37,7 +53,13 @@ JsonValue ApiJson::FromUser(const User &user)
     json.Set("password", user.password);
     json.Set("sharedUsers", user.sharedUsers);
     json.Set("enable", user.enable);
-    json.Set("comment", user.comment);
+    json.Set("description", user.description);
+    json.Set("phone", user.phone);
+    json.Set("email", user.email);
+    json.Set("telegram", user.telegram);
+    json.Set("totalDownload", user.totalDownload);
+    json.Set("totalUpload", user.totalUpload);
+    json.Set("totalUptime", user.totalUptime);
     json.Set("createdAt", user.createdAt);
     return json;
 }
@@ -65,7 +87,9 @@ JsonValue ApiJson::FromProfile(const Profile &profile)
     json.Set("startWith", StartWithName(profile.startWith));
     json.Set("downloadLimit", profile.downloadLimit);
     json.Set("uploadLimit", profile.uploadLimit);
+    json.Set("totalLimit", profile.totalLimit);
     json.Set("rateLimit", profile.rateLimit);
+    SetRates(json, profile.rateLimit);
     return json;
 }
 
@@ -108,10 +132,13 @@ JsonValue ApiJson::FromUserProfile(const UserProfileDetail &detail, int64_t now)
     json.Set("remainingSeconds", remaining);
     json.Set("downloadRemaining", up.downloadRemaining);
     json.Set("uploadRemaining", up.uploadRemaining);
+    json.Set("totalRemaining", up.totalRemaining);
     json.Set("validitySeconds", detail.validitySeconds);
     json.Set("downloadLimit", detail.downloadLimit);
     json.Set("uploadLimit", detail.uploadLimit);
+    json.Set("totalLimit", detail.totalLimit);
     json.Set("rateLimit", detail.rateLimit);
+    SetRates(json, detail.rateLimit);
     return json;
 }
 

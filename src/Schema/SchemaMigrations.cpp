@@ -106,11 +106,37 @@ ALTER TABLE owners ADD COLUMN portal_host TEXT NOT NULL DEFAULT '';
 ALTER TABLE owners ADD COLUMN portal_path TEXT NOT NULL DEFAULT '';
 )SQL";
 
+// Customer contact data, traffic of both directions together, totals per user, statistics per router.
+static const char *UserDataSchema = R"SQL(
+ALTER TABLE users RENAME COLUMN comment TO description;
+ALTER TABLE users ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN telegram TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN total_download BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN total_upload BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN total_uptime BIGINT NOT NULL DEFAULT 0;
+UPDATE users SET username = LOWER(username)
+    WHERE username <> LOWER(username)
+      AND NOT EXISTS (SELECT 1 FROM users other WHERE other.owner_id = users.owner_id AND other.username = LOWER(users.username));
+ALTER TABLE profiles ADD COLUMN total_limit BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE user_profiles ADD COLUMN total_remaining BIGINT NOT NULL DEFAULT -1;
+CREATE TABLE router_stats (
+    router_id BIGINT NOT NULL PRIMARY KEY REFERENCES routers(id) ON DELETE CASCADE,
+    auth_requests BIGINT NOT NULL DEFAULT 0,
+    auth_accepts BIGINT NOT NULL DEFAULT 0,
+    auth_rejects BIGINT NOT NULL DEFAULT 0,
+    acct_requests BIGINT NOT NULL DEFAULT 0,
+    bad_requests BIGINT NOT NULL DEFAULT 0,
+    reset_at BIGINT NOT NULL DEFAULT 0
+);
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
         {1, "initial schema", InitialSchema},
         {2, "owner panel and portal addresses", OwnerSitesSchema},
+        {3, "user contact data, total limit, user totals, router statistics", UserDataSchema},
     };
     return migrations;
 }

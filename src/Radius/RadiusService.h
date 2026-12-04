@@ -48,17 +48,21 @@ public:
     size_t OnlineCount() const { return m_context.table.Size(); }
     SessionTable &Table() { return m_context.table; }
     ExpiryMonitor &Monitor() { return m_monitor; }
+    // Counters of the routers (thread safe); Reset(0) = all routers.
+    RouterStatsRegistry &Stats() { return m_context.routerStats; }
     EZRadiusServer &Server() { return m_server; }
 
 private:
     static void OnRequest(RADIUSPacketTypeCodes type, RadiusPacket &request, EZRadiusClientIdentify &from,
                           EZRadiusServer *server, void *self);
     void SyncRouters();
+    void LoadRouterStats();
     void RestoreSessions();
 
     RadiusContext m_context;
     EZRadiusServer m_server;
     SessionTerminator m_terminator;
+    ProfileSwitcher m_switcher;
     AuthHandler m_auth;
     AccountingHandler m_accounting;
     ExpiryMonitor m_monitor;

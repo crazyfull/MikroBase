@@ -30,6 +30,7 @@ struct UserProfile
     int64_t expiresAt = 0;           // 0 = never (or not started yet)
     int64_t downloadRemaining = Unlimited;   // bytes, Unlimited (-1) = no limit
     int64_t uploadRemaining = Unlimited;     // bytes, Unlimited (-1) = no limit
+    int64_t totalRemaining = Unlimited;      // download + upload together, Unlimited (-1) = no limit
 
     // Seconds left at "now": -1 when there is no expiry, 0 when it is over.
     int64_t RemainingSeconds(int64_t now) const;

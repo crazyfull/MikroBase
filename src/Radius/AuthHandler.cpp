@@ -39,8 +39,10 @@ static int64_t Now() { return static_cast<int64_t>(std::time(nullptr)); }
 void AuthHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &from, const std::shared_ptr<const Router> &router)
 {
     auto attempt = std::make_shared<Attempt>(request, from, router);
+    m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::AuthRequest);
     attempt->username = request.getAttribute(USER_NAME).strValue;
     if (attempt->username.empty()) {
+        m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::BadRequest);
         Reject(*attempt, GenericFailure);
         return;
     }
@@ -57,7 +59,7 @@ void AuthHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &from, co
 
 void AuthHandler::LoadProfile(const std::shared_ptr<Attempt> &attempt)
 {
-    m_context.userProfiles.FindCurrent(attempt->user->id, [this, attempt](RepositoryResult<std::optional<UserProfile>> &&current) {
+    m_context.userProfiles.FindCurrent(attempt->user->id, Now(), [this, attempt](RepositoryResult<std::optional<UserProfile>> &&current) {
         if (!current.ok || !current.value) {
             m_context.Post([this, attempt] { Finish(attempt); });
             return;
@@ -90,7 +92,7 @@ void AuthHandler::Finish(const std::shared_ptr<Attempt> &attempt)
         return;
     }
     if (!a.userProfile || !a.profile) {
-        Reject(a, "No profile");
+        Reject(a, "No active profile");
         return;
     }
 
@@ -107,6 +109,7 @@ void AuthHandler::Finish(const std::shared_ptr<Attempt> &attempt)
         return;
     }
 
+    int64_t expiresAt = decision.expiresAt;
     if (decision.startProfile) {
         m_context.userProfiles.Start(a.userProfile->id, a.profile->validitySeconds, [](RepositoryResult<int64_t> &&) {});
     }
@@ -120,7 +123,16 @@ void AuthHandler::Finish(const std::shared_ptr<Attempt> &attempt)
             m_terminator.Kill(*online[i], "Shared-Users-Replaced");
     }
 
-    Accept(a, decision.expiresAt);
+    // With a profile waiting behind this one the router gets no Session-Timeout: when the time is over MikroBase
+    // moves the user to the next profile and the session goes on.
+    if (expiresAt == 0) {
+        Accept(a, 0);
+        return;
+    }
+    m_context.userProfiles.CountWaiting(a.user->id, a.userProfile->id, [this, attempt, expiresAt](RepositoryResult<int64_t> &&waiting) {
+        const bool hasReserve = waiting.ok && waiting.value > 0;
+        m_context.Post([this, attempt, expiresAt, hasReserve] { Accept(*attempt, hasReserve ? 0 : expiresAt); });
+    });
 }
 
 void AuthHandler::Accept(Attempt &attempt, int64_t expiresAt)
@@ -136,6 +148,7 @@ void AuthHandler::Accept(Attempt &attempt, int64_t expiresAt)
     if (attempt.password.method == PasswordVerifier::Method::MsChapV2)
         response.AddMSCHAPv2Result(attempt.password.v2);
     response.Send(ACCESS_ACCEPT, &attempt.from);
+    m_context.routerStats.Count(attempt.router->id, RouterStatsRegistry::Counter::AuthAccept);
 }
 
 void AuthHandler::Reject(Attempt &attempt, const std::string &reason)
@@ -146,6 +159,7 @@ void AuthHandler::Reject(Attempt &attempt, const std::string &reason)
     if (attempt.password.method == PasswordVerifier::Method::MsChapV1 || attempt.password.method == PasswordVerifier::Method::MsChapV2)
         response.AddMSCHAPError(attempt.password.msIdent);
     response.Send(ACCESS_REJECT, &attempt.from);
+    m_context.routerStats.Count(attempt.router->id, RouterStatsRegistry::Counter::AuthReject);
 }
 
 } // namespace mikrobase

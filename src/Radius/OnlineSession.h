@@ -32,6 +32,8 @@ struct OnlineSession
     int64_t uploadTotal = 0;
     int64_t remainingDownload = UserProfile::Unlimited;   // what is left, kept up to date in memory
     int64_t remainingUpload = UserProfile::Unlimited;
+    int64_t remainingTotal = UserProfile::Unlimited;      // download + upload together
+    bool switching = false;                 // a move to the next profile is being made (do not start another)
     int64_t expiresAt = 0;                  // 0 = never
 
     // Takes new totals from the router. The bytes since the last call go to deltaDownload / deltaUpload

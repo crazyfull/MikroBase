@@ -1,5 +1,8 @@
 #include "ProfileController.h"
 
+#include <cctype>
+#include <cstring>
+
 #include "ApiErrors.h"
 #include "ApiJson.h"
 #include "InputReader.h"
@@ -17,7 +20,26 @@ bool ProfileController::Read(const std::shared_ptr<ApiCall> &call, Profile &prof
     profile.validitySeconds = in.OptionalInt("validitySeconds", profile.validitySeconds, 0, tenYears);
     profile.downloadLimit = in.OptionalInt("downloadLimit", profile.downloadLimit, 0, petabyte);
     profile.uploadLimit = in.OptionalInt("uploadLimit", profile.uploadLimit, 0, petabyte);
+    profile.totalLimit = in.OptionalInt("totalLimit", profile.totalLimit, 0, petabyte);
     profile.rateLimit = in.OptionalString("rateLimit", profile.rateLimit, 128);
+    // the speed of both directions: "rateUpload" / "rateDownload" such as "512k" or "5M" (empty = no limit)
+    if (in.Has("rateUpload") || in.Has("rateDownload")) {
+        std::string up = in.OptionalString("rateUpload", std::string(), 16);
+        std::string down = in.OptionalString("rateDownload", std::string(), 16);
+        auto valid = [](const std::string &text) {
+            if (text.empty())
+                return true;
+            size_t i = 0;
+            while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i])))
+                ++i;
+            return i > 0 && i >= text.size() - 1 && (i == text.size() || std::strchr("kKmMgG", text[i]) != nullptr);
+        };
+        if (!valid(up) || !valid(down)) {
+            call->Fail(400, "A speed is a number with an optional k, M or G, for example 512k or 5M");
+            return false;
+        }
+        profile.rateLimit = (up.empty() && down.empty()) ? std::string() : (up.empty() ? "0" : up) + "/" + (down.empty() ? "0" : down);
+    }
     const std::string startWith = in.OptionalString("startWith", StartWithName(profile.startWith), 16);
     if (in.Ok() && startWith != "assigned" && startWith != "first-auth") {
         call->Fail(400, "'startWith' must be 'assigned' or 'first-auth'");

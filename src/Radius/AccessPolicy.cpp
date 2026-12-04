@@ -36,6 +36,10 @@ AccessDecision AccessPolicy::Evaluate(const User &user, const UserProfile &userP
         decision.reason = "Upload limit reached";
         return decision;
     }
+    if (userProfile.totalRemaining == 0) {
+        decision.reason = "Traffic limit reached";
+        return decision;
+    }
     decision.allowed = true;
     decision.expiresAt = userProfile.expiresAt;
     return decision;

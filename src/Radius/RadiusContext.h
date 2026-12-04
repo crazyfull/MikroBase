@@ -12,6 +12,7 @@
 #include "Repositories/SessionRepository.h"
 #include "Repositories/UserProfileRepository.h"
 #include "Repositories/UserRepository.h"
+#include "RouterStatsRegistry.h"
 #include "SessionTable.h"
 #include "clsEpollReactor.h"
 
@@ -37,6 +38,7 @@ struct RadiusContext
     RouterRepository &routers;
     RadiusSettings settings;
     SessionTable table;
+    RouterStatsRegistry routerStats;
     DisconnectService disconnect;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 

@@ -16,6 +16,9 @@ class UserRepository : private RepositoryBase
 public:
     explicit UserRepository(Database &database) : RepositoryBase(database) {}
 
+    // Trimmed and lower case: how user names are stored and looked up.
+    static std::string NormalizeUsername(const std::string &name);
+
     void Create(const User &user, RepositoryCallback<int64_t> callback);          // value: new id
     void Update(const User &user, RepositoryCallback<int64_t> callback);          // by user.id and user.ownerId
     void Delete(int64_t ownerId, int64_t id, RepositoryCallback<int64_t> callback);
@@ -31,6 +34,8 @@ public:
     void FindAllByUsername(const std::string &username, RepositoryCallback<std::vector<User>> callback);
     // The user changes its own password. Value: rows changed.
     void ChangePassword(int64_t ownerId, int64_t id, const std::string &newPassword, RepositoryCallback<int64_t> callback);
+    // Adds the seconds of a finished session to the all-time uptime of the user.
+    void AddUptime(int64_t userId, int64_t seconds, RepositoryCallback<int64_t> callback);
     void Count(int64_t ownerId, RepositoryCallback<int64_t> callback);
 };
 
