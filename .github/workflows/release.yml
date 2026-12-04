@@ -1,0 +1,100 @@
+name: Build static binary and release
+
+# Manual: Actions -> "Build static binary and release" -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag, for example v0.1.0 (empty = only build, no release)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark the release as pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build perl bison python3 git
+
+      - name: Cache static libraries (BoringSSL, libpq, SQLite)
+        uses: actions/cache@v4
+        with:
+          path: |
+            libs
+            build-deps
+          key: deps-${{ matrix.arch }}-${{ hashFiles('scripts/Build*.sh') }}
+
+      - name: Build static libraries
+        run: |
+          scripts/BuildBoringSsl.sh
+          scripts/BuildPostgresClient.sh
+          scripts/BuildSqlite.sh
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMIKROBASE_STATIC=ON
+          cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Check that the binary is static and package it
+        run: |
+          file build/mikrobase
+          ! ldd build/mikrobase 2>/dev/null | grep -q "=>" || { echo "binary is not static"; exit 1; }
+          strip build/mikrobase
+          build/mikrobase --version
+          name="mikrobase-${{ matrix.arch }}-linux"
+          mkdir -p "dist/$name"
+          cp build/mikrobase README.md "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mikrobase-${{ matrix.arch }}-linux
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+
+  release:
+    if: ${{ inputs.version != '' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.version }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          flags=""
+          [ "$PRE" = "true" ] && flags="--prerelease"
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "MikroBase $TAG" --generate-notes $flags
