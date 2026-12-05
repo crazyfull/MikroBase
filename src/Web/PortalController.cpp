@@ -192,6 +192,9 @@ void PortalController::Me(const std::shared_ptr<ApiCall> &call)
                     data.Set("enable", user->enable);
                     data.Set("sharedUsers", user->sharedUsers);
                     data.Set("createdAt", user->createdAt);
+                    data.Set("totalDownload", user->totalDownload);
+                    data.Set("totalUpload", user->totalUpload);
+                    data.Set("totalUptime", user->totalUptime);
                     data.Set("seller", owner.ok && owner.value ? owner.value->name : std::string());
 
                     JsonValue profileList = JsonValue::MakeArray();

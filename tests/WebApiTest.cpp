@@ -176,9 +176,9 @@ static void TestServices()
     {
         Client anon{kPanelPort, "mb_owner", ""}, anonPortal = Portal();
         Http page = anon.Get("/");
-        Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "panel page is served");
-        Check(anon.Get("/app.js").status == 200 && anon.Get("/res/style.css").status == 200 && anon.Get("/res/mb.js").status == 200, "panel scripts and styles are served");
-        Check(anonPortal.Get("/").status == 200 && anonPortal.Get("/portal.js").status == 200, "portal page is served");
+        Check(page.status == 200 && page.raw.find("vue/main.js") != std::string::npos, "panel page is served");
+        Check(anon.Get("/vue/main.js").status == 200 && anon.Get("/res/style.css").status == 200 && anon.Get("/res/vue.esm-browser.prod.js").status == 200, "panel scripts and styles are served");
+        Check(anonPortal.Get("/").status == 200 && anonPortal.Get("/vue/main.js").status == 200, "portal page is served");
         Check(anon.Get("/nothing.js").status == 404, "unknown file: 404");
         auto refused = [&](const std::string &path) { const int status = anon.Get(path).status; return status == 400 || status == 404; };
         Check(refused("/../CMakeLists.txt") && refused("/res/../../CMakeLists.txt") && refused("/%2e%2e/CMakeLists.txt") && refused("/.git/config"),
@@ -264,6 +264,34 @@ static void TestServices()
     admin.Post("/api/users", R"({"username":"bob","password":"pw"})");
     r = admin.Get("/api/users");
     Check(r.json.Get("data").Get("total").AsInt() == 2 && r.json.Get("data").Get("items").Size() == 2, "users listed with a total");
+    // user names are stored trimmed and in lower case; the new contact fields are kept
+    r = admin.Post("/api/users", R"({"username":"  Carol ","password":"pw","description":"d","phone":"0912","email":"c@x.y","telegram":"carol"})");
+    Check(r.status == 201, "a user name with spaces and capitals is accepted");
+    const int64_t carolId = r.json.Get("data").Get("id").AsInt();
+    r = admin.Get("/api/users/" + std::to_string(carolId));
+    Check(r.json.Get("data").Get("username").AsString() == "carol" && r.json.Get("data").Get("phone").AsString() == "0912" &&
+              r.json.Get("data").Get("telegram").AsString() == "carol" && r.json.Get("data").Get("description").AsString() == "d",
+          "the user name is trimmed + lower case; description/phone/email/telegram are stored");
+    Check(admin.Post("/api/users", R"({"username":"CAROL ","password":"x"})").status == 409, "the same name in another case is a duplicate");
+    // renewal: every profile goes, the new one is given
+    r = admin.Post("/api/users/" + std::to_string(carolId) + "/profiles", R"({"profileId":)" + std::to_string(profileId) + "}");
+    Check(r.status == 201 || r.status == 200, "a profile is added to carol");
+    r = admin.Post("/api/users/" + std::to_string(carolId) + "/renew", R"({"profileId":)" + std::to_string(profileId) + "}");
+    Check(r.status == 200 || r.status == 201, "renewal works");
+    r = admin.Get("/api/users/" + std::to_string(carolId));
+    Check(r.json.Get("data").Get("profiles").Size() == 1, "renewal leaves exactly one (the new) profile");
+    Check(admin.Post("/api/users/" + std::to_string(carolId) + "/renew", R"({"profileId":9999})").status == 404, "renewal with a missing profile: 404 and nothing is removed");
+    r = admin.Get("/api/users/" + std::to_string(carolId));
+    Check(r.json.Get("data").Get("profiles").Size() == 1, "...the old profile is still there");
+    // the list carries profiles and the dashboard has the groups
+    r = admin.Get("/api/users?search=carol");
+    Check(r.json.Get("data").Get("items").At(0).Get("profiles").Size() == 1, "the user list holds the profiles of each user");
+    r = admin.Get("/api/stats");
+    Check(r.json.Get("data").Get("active").Get("count").AsInt() + r.json.Get("data").Get("unused").Get("count").AsInt() +
+                  r.json.Get("data").Get("expired").Get("count").AsInt() + r.json.Get("data").Get("noProfile").Get("count").AsInt() ==
+              r.json.Get("data").Get("users").AsInt(),
+          "dashboard groups add up to the number of users");
+    admin.Delete("/api/users/" + std::to_string(carolId));
     r = admin.Get("/api/users?search=ALI");
     Check(r.json.Get("data").Get("total").AsInt() == 1 && r.json.Get("data").Get("items").At(0).Get("username").AsString() == "alice", "search is case-insensitive");
     Check(admin.Get("/api/users?search=%25").json.Get("data").Get("total").AsInt() == 0, "a % in the search is literal");
@@ -365,12 +393,12 @@ static void TestServices()
     Client shopAdmin{kPanelPort, "mb_owner", admin.cookie, "shop.test", "/manage"};
     Check(shopAdmin.Get("/api/me").status == 401, "sites: a session of another owner is not valid there");
     Http page = shop.Get("/");
-    Check(page.status == 200 && page.raw.find("app.js") != std::string::npos, "sites: the panel page is served under its path");
+    Check(page.status == 200 && page.raw.find("vue/main.js") != std::string::npos, "sites: the panel page is served under its path");
     Client shopNoSlash{kPanelPort, "mb_owner", "", "shop.test", ""};
     Check(shopNoSlash.Get("/manage").status == 301, "sites: /manage redirects to /manage/");
 
     Client shopPortal{kPanelPort, "mb_user", "", "shop.test", ""};
-    Check(shopPortal.Get("/").raw.find("portal.js") != std::string::npos, "sites: the portal page is served on the domain root");
+    Check(shopPortal.Get("/").raw.find("vue/main.js") != std::string::npos, "sites: the portal page is served on the domain root");
     Check(shopPortal.Post("/api/login", R"({"username":"carl","password":"same"})").status == 200, "sites: no seller name needed, the address tells it");
     Check(shopPortal.Get("/api/me").json.Get("data").Get("username").AsString() == "carl", "sites: it is the user of that owner");
     admin.Post("/api/users", R"({"username":"dave","password":"davepw"})");

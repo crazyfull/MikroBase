@@ -307,6 +307,38 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
     auto deleteUsedProfile = Await<int64_t>([&](auto cb) { profiles.Delete(ownerA, monthlyId.value, cb); });
     Check(!deleteUsedProfile.ok, "a profile that is given to a user cannot be deleted");
 
+    // --- several profiles: an exhausted one hands over to the next waiting one
+    {
+        const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        User dora = ali;
+        dora.username = "dora";
+        auto doraId = Await<int64_t>([&](auto cb) { users.Create(dora, cb); });
+        Profile both = monthly;
+        both.name = "both 5000";
+        both.downloadLimit = 0;
+        both.totalLimit = 5000;
+        auto bothId = Await<int64_t>([&](auto cb) { profiles.Create(both, cb); });
+        Check(bothId.ok, "create a profile with a 'both' limit: " + bothId.error);
+        auto first = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, doraId.value, bothId.value, cb); });
+        auto second = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, doraId.value, monthlyId.value, cb); });
+        auto started = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.ActivateNext(doraId.value, cb); });
+        Check(started.value && started.value->id == first.value && started.value->status == UserProfileStatus::Active &&
+                  started.value->totalRemaining == 5000,
+              "ActivateNext starts the oldest waiting profile (with its 'both' limit)");
+        auto waitingCount = Await<int64_t>([&](auto cb) { userProfiles.CountWaiting(doraId.value, first.value, cb); });
+        Check(waitingCount.value == 1, "a reserve profile is counted");
+        Await<int64_t>([&](auto cb) { userProfiles.AddUsage(first.value, 3000, 3000, cb); });
+        auto detail = Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(doraId.value, cb); });
+        Check(detail.ok && detail.value.size() == 2 && detail.value[0].status == UserProfileStatus::Expired && detail.value[0].totalRemaining == 0,
+              "download + upload past the 'both' limit expires the profile");
+        auto usable = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.FindCurrent(doraId.value, now, cb); });
+        Check(usable.value && usable.value->id == second.value, "the next profile is found although the first one is finished (login still works)");
+        auto next = Await<std::optional<UserProfile>>([&](auto cb) { userProfiles.ActivateNext(doraId.value, cb); });
+        Check(next.value && next.value->id == second.value && next.value->status == UserProfileStatus::Active, "ActivateNext switches to the reserve profile");
+        auto removed = Await<int64_t>([&](auto cb) { userProfiles.DeleteAllForUser(doraId.value, cb); });
+        Check(removed.ok && removed.value == 2, "DeleteAllForUser removes every profile (renewal)");
+    }
+
     // --- sessions
     const int64_t routerId = [&] {
         RouterRepository routers(db);

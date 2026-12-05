@@ -17,6 +17,7 @@ Everything, including the SQLite and PostgreSQL drivers, is linked **statically*
 | 2 | Schema, migrations, seed and repositories (owners, users, routers, profiles, ...) | done |
 | 3 | RADIUS: Auth, Accounting, CoA / Disconnect, online session list | done |
 | 4 | Web API on RizWEB, owner panel, user portal, start-up config file, `main` wiring | done (4a-g) |
+| 5 | Feedback round: Vue UIs from folders, HTTPS settings, profile switching / "both" limit, router stats, ring, CLI recovery | done (5a-e) |
 
 ## Build
 
@@ -97,12 +98,12 @@ Actions -> *Build static binary and release* -> Run workflow (manual): builds th
 
 ## Running, web API and UI (`src/App`, `src/Web`, `ui/`)
 
-    ./mikrobase [--config mikrobase.conf]
+    ./mikrobase [--config mikrobase.conf] [--sites] [--reset-sites [owner]] [--reset-https]
 
 First start creates `mikrobase.db` (SQLite) and the owner `admin` / `admin`; the panel asks you to change it.
 `mikrobase.conf` (`key = value`, optional) holds what is needed before the database is open: `db.type`, `db.sqlite_path`,
-`db.postgres`, `listen`, `web.https_port`, `tls.cert`, `tls.key`. Ports of RADIUS and the web
-servers are in the settings table (Settings page, main owner only; restart to apply).
+`db.postgres`, `listen`, `web.https_enabled`, `web.https_port`, `web.force_https`, `tls.cert`, `tls.key`, `ui.admin_dir`,
+`ui.user_dir`. Ports of RADIUS and the web servers are in the settings table (Settings page, main owner only; restart to apply).
 
 * One web port (`web.port`, default 8080; only the main owner changes it, in Settings) serves the owner panels and the user portals of all owners.
   Defaults: owner panel at `/`, user portal at `/portal/` (customers also enter the name of their seller there).
@@ -110,13 +111,29 @@ servers are in the settings table (Settings page, main owner only; restart to ap
   `GET/PUT /api/me/sites`; the main owner sets them for any owner under Owners). The `Host` header and the path tell which
   owner a request is for, so e.g. `panel.shop.com/manage` and `my.shop.com/` need no extra port, a customer needs no seller
   name, and a sign-in on one owner's address is not valid on another's (cookies are also limited to the path). Point the DNS
-  record of the domain to the server; for HTTPS put a reverse proxy in front (or use `web.https_port`).
+  record of the domain to the server.
+  **Lost address?** `mikrobase --sites` prints the panel / portal address of every owner, `mikrobase --reset-sites [owner]`
+  clears domain and path (panel at `/`, portal at `/portal` of the server address again). The panel at `/` of the server IP
+  is reachable unless an owner took the default address.
+* HTTPS (Settings -> Web & HTTPS, main owner): enable, port, **force HTTPS** (the plain port only redirects), and a self-signed
+  certificate (made automatically) or your own (pasted PEM, stored below `tls/` next to the config with the key mode 0600, or
+  paths of files). Applies after a restart. If HTTPS locks you out run `mikrobase --reset-https`.
 * User portal: the customer signs in with username and password and sees time and download / upload left, sessions, and can change the password.
 * Settings -> Database (main owner): switch between SQLite and PostgreSQL. The target is opened, must be empty, all tables are copied with their ids, `mikrobase.conf` is rewritten and MikroBase restarts on the new database (RADIUS is paused meanwhile; the old database is left as a backup). Needs the start-up file to be writable.
 * Disabling an owner removes its routers from RADIUS, disconnects its online users and ends every sign-in of it and of its users.
 * Everything the UI does is a JSON API under `/api/...` (`{ok, data}` / `{ok:false, error}`), see the controllers in `src/Web`.
-* The UI in `ui/` is plain JavaScript, compiled into the executable by `scripts/EmbedAssets.py` (no files next to the binary).
-* Login attempts are throttled; cookies are HttpOnly + SameSite=Strict; the CSP forbids inline script and style.
+* The UIs are plain files, **not** compiled in: `ui/admin` (owner panel) and `ui/user` (user portal) sit in the `ui/` folder next to the
+  binary (override with `ui.admin_dir` / `ui.user_dir`). They are two completely separate Vue 3 apps (no build step, own `res/`
+  folder, runtime template compiler), so each can be restyled or replaced on its own. All URLs in them are relative, so they work
+  under any domain / path prefix. The release archive contains the `ui/` folder.
+* Users: the username is trimmed and lower-cased everywhere (create, login). A user has description, phone, email and Telegram id.
+* Profiles: download, upload and "both" (total) volume in MB / GB, and separate upload / download speed. When the active
+  profile ends (time or any volume) the next waiting profile starts at once, an online user is not disconnected (the speed of the new
+  profile applies at the next login). "Renewal" removes all profiles of a user and gives a new one.
+* Routers have counters like the MikroTik User Manager (authentication / accounting / rejected / broken requests) with reset.
+* Sessions of a user are a ring: the newest N are kept (Settings -> Sessions, default 100).
+* Login attempts are throttled; cookies are HttpOnly + SameSite=Strict. The CSP allows `'unsafe-eval'` (Vue compiles templates in the
+  browser) and inline style attributes, but no inline script and no foreign origin.
 
 ## Code conventions
 
