@@ -153,7 +153,7 @@ void PortalController::FinishLogin(const std::shared_ptr<ApiCall> &call, const U
         call->Fail(500, "Cannot create a session");
         return;
     }
-    call->SetSessionCookie(token, static_cast<int>(m_context.userTokens.TtlSeconds()));
+    call->SetSessionCookie(token, kCookieSeconds);
     JsonValue data = JsonValue::MakeObject();
     data.Set("username", user.username);
     call->Ok(std::move(data));

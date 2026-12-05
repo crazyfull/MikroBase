@@ -9,7 +9,7 @@ const routes = {
   online: { path: '/online', title: 'Online users', load: () => import('./views/OnlineUsersView.js') },
   profiles: { path: '/profiles', title: 'Profiles', load: () => import('./views/ProfilesView.js') },
   routers: { path: '/routers', title: 'Routers', load: () => import('./views/RoutersView.js') },
-  owners: { path: '/owners', title: 'Owners', mainOnly: true, load: () => import('./views/OwnersView.js') },
+  owners: { path: '/owners', title: 'Members', mainOnly: true, load: () => import('./views/OwnersView.js') },
   settings: { path: '/settings', title: 'Settings', load: () => import('./views/SettingsView.js') },
 }
 

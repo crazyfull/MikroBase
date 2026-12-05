@@ -45,8 +45,8 @@ export default {
       }
     }
     async function remove(o) {
-      if (!(await confirm({ title: 'Permanently delete owner', message: `Delete "${o.username}" with ALL its users, profiles and routers?`, confirmText: 'Delete', variant: 'danger' }))) return
-      try { await ownersApi.remove(o.id); notify.success(`The owner ${o.username} was deleted.`); await load() } catch (e) { notify.error(errorMessage(e)) }
+      if (!(await confirm({ title: 'Permanently delete member', message: `Delete "${o.username}" with ALL its users, profiles and routers?`, confirmText: 'Delete', variant: 'danger' }))) return
+      try { await ownersApi.remove(o.id); notify.success(`The member ${o.username} was deleted.`); await load() } catch (e) { notify.error(errorMessage(e)) }
     }
     const addr = (host, path) => (host || path ? (host || location.hostname) + (path || '') + '/' : '—')
     onMounted(load)
@@ -54,16 +54,16 @@ export default {
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
-    <PageHeader title="Owners"><button class="btn btn-dark btn-sm fs-6" @click="open('create')">+ Create Owner</button></PageHeader>
+    <PageHeader title="Members"><button class="btn btn-dark btn-sm fs-6" @click="open('create')">+ Create Member</button></PageHeader>
     <div class="table-responsive">
       <table class="table table-hover">
-        <thead><tr><th>Username</th><th>Name</th><th>Panel address</th><th>Portal address</th><th>State</th><th width="2%"></th><th width="2%"></th><th width="2%"></th><th width="2%"></th><th width="2%"></th></tr></thead>
+        <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Panel address</th><th>Portal address</th><th width="2%"></th><th width="2%"></th><th width="2%"></th><th width="2%"></th><th width="2%"></th></tr></thead>
         <tbody>
-          <tr v-for="o in owners" :key="o.id">
-            <td>{{ o.username }} <span v-if="o.isMain" class="badge badge-info ms-1">main</span></td>
+          <tr v-for="o in owners" :key="o.id" :class="{ disabled: !o.enable, 'fst-italic': !o.enable }">
+            <td>{{ o.username }}</td>
             <td>{{ o.name }}</td>
+            <td><span v-if="o.isMain" class="fw-bold"><i class="fa fa-star me-1"></i>Owner</span><span v-else>Member</span></td>
             <td>{{ addr(o.panelHost, o.panelPath) }}</td><td>{{ addr(o.portalHost, o.portalPath) }}</td>
-            <td><span class="badge" :class="o.enable ? 'badge-success' : 'badge-secondary'">{{ o.enable ? 'enabled' : 'disabled' }}</span></td>
             <td class="text-center"><a class="fa fa-lg fa-globe cursor-pointer" title="Addresses" @click="open('sites', o)"></a></td>
             <td class="text-center"><a class="fa fa-lg fa-key cursor-pointer" title="Password" @click="open('password', o)"></a></td>
             <td class="text-center"><a class="fa fa-lg fa-edit cursor-pointer" title="Edit" @click="open('edit', o)"></a></td>
@@ -74,7 +74,7 @@ export default {
     </div>
   </div></div></div></div>
 
-  <AppModal :model-value="!!modal" :title="modal === 'create' ? 'Create a new owner' : modal === 'password' ? 'New password for ' + target?.username : modal === 'sites' ? 'Addresses of ' + target?.username : 'Edit ' + target?.username" static-backdrop @update:model-value="(v) => !v && (modal = '')">
+  <AppModal :model-value="!!modal" :title="modal === 'create' ? 'Create a new member' : modal === 'password' ? 'New password for ' + target?.username : modal === 'sites' ? 'Addresses of ' + target?.username : 'Edit ' + target?.username" static-backdrop @update:model-value="(v) => !v && (modal = '')">
     <form @submit.prevent="save">
       <template v-if="modal === 'create'">
         <div class="form-group"><label>Username</label><input v-model="form.username" class="form-control" autocomplete="off" /></div>
@@ -89,7 +89,7 @@ export default {
         <div class="form-group"><label>Password (min 6)</label><input v-model="form.password" type="password" class="form-control" autocomplete="new-password" /></div>
       </template>
       <template v-else-if="modal === 'sites'">
-        <h6>Owner panel</h6>
+        <h6>Member panel</h6>
         <div class="form-group"><label>Domain or sub-domain</label><input v-model="form.panelHost" class="form-control" placeholder="panel.myshop.com" /></div>
         <div class="form-group"><label>Path</label><input v-model="form.panelPath" class="form-control" placeholder="/manage" /></div>
         <h6 class="mt-3">User portal</h6>

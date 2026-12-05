@@ -124,11 +124,17 @@ JsonValue ApiJson::FromUserProfile(const UserProfileDetail &detail, int64_t now)
     json.Set("assignedAt", up.assignedAt);
     json.Set("startedAt", up.startedAt);
     json.Set("expiresAt", up.expiresAt);
+    json.Set("endedAt", up.endedAt);
     int64_t remaining = up.RemainingSeconds(now);
     if (up.status == UserProfileStatus::Waiting)
         remaining = detail.validitySeconds > 0 ? detail.validitySeconds : -1;
-    else if (up.status == UserProfileStatus::Expired)
-        remaining = 0;
+    else if (up.status == UserProfileStatus::Expired) {
+        // what was left at the moment it expired (0 when the time ran out, -1 when time was never limited)
+        if (up.expiresAt <= 0)
+            remaining = -1;
+        else
+            remaining = up.endedAt > 0 && up.expiresAt > up.endedAt ? up.expiresAt - up.endedAt : 0;
+    }
     json.Set("remainingSeconds", remaining);
     json.Set("downloadRemaining", up.downloadRemaining);
     json.Set("uploadRemaining", up.uploadRemaining);

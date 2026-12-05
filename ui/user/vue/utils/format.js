@@ -1,11 +1,11 @@
-/** Bytes -> "12.3 GB" (decimal units, like most ISPs bill). */
+/** Bytes -> "12.3 GB" (binary units: 1 GB = 1024 MB, like MikroTik). */
 export function formatBytes(value) {
   let bytes = Number(value)
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 Bytes'
   const units = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB']
   let i = 0
-  while (bytes >= 1000 && i < units.length - 1) {
-    bytes /= 1000
+  while (bytes >= 1024 && i < units.length - 1) {
+    bytes /= 1024
     i++
   }
   if (i <= 2) return `${Math.floor(bytes)} ${units[i]}`
@@ -85,12 +85,13 @@ export function toLatinDigits(text) {
 export function splitBytes(bytes) {
   const n = Number(bytes) || 0
   if (n <= 0) return { value: 0, unit: 'GB' }
-  if (n % 1e9 === 0) return { value: n / 1e9, unit: 'GB' }
-  return { value: +(n / 1e6).toFixed(3), unit: 'MB' }
+  const GB = 1024 ** 3
+  if (n % GB === 0) return { value: n / GB, unit: 'GB' }
+  return { value: +(n / 1024 ** 2).toFixed(3), unit: 'MB' }
 }
-export const joinBytes = (value, unit) => Math.round((Number(value) || 0) * (unit === 'GB' ? 1e9 : 1e6))
+export const joinBytes = (value, unit) => Math.round((Number(value) || 0) * (unit === 'GB' ? 1024 ** 3 : 1024 ** 2))
 
-/** "Both"/download/upload counter, short: "3.2 / 10 GB" (left / limit) or "∞" */
+/** Download / upload / total counter, short: "3.2 / 10 GB" (left / limit) or "∞" */
 export function volumeShort(remaining, limit) {
   if (!limit || remaining < 0) return '∞'
   return `${formatBytes(Math.max(0, remaining))} / ${formatBytes(limit)}`

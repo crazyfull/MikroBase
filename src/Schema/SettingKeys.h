@@ -12,6 +12,7 @@ namespace SettingKeys {
     constexpr const char *WebPort = "web.port";            // the web server (owner panels and user portals of all owners), default 8080
     constexpr const char *InterimSeconds = "radius.interim_interval";   // Acct-Interim-Interval given to routers, default 60
     constexpr const char *MaxSessionsPerUser = "radius.max_sessions_per_user"; // newest sessions kept for each user (ring), default 100
+    constexpr const char *WebSessionMinutes = "web.session_minutes"; // a panel / portal sign-in ends after this many idle minutes, default 10080 (7 days)
     constexpr const char *SessionKeepDays = "radius.session_keep_days"; // ended sessions older than this are deleted, 0 = keep, default 90
 }
 

@@ -1,6 +1,7 @@
 #ifndef MIKROBASE_TOKENSTORE_H
 #define MIKROBASE_TOKENSTORE_H
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -15,7 +16,7 @@ namespace mikrobase {
 class TokenStore
 {
 public:
-    explicit TokenStore(int64_t ttlSeconds = 30 * 60) : m_ttl(ttlSeconds) {}
+    explicit TokenStore(int64_t ttlSeconds = 7 * 24 * 3600) : m_ttl(ttlSeconds) {}
 
     // Returns the new token (64 hex characters), or an empty string when no random data could be read.
     std::string Create(WebSession session);
@@ -29,6 +30,7 @@ public:
     void RemoveUser(int64_t userId, const std::string &keepToken = std::string());
     size_t Size() const;
     int64_t TtlSeconds() const { return m_ttl; }
+    void SetTtl(int64_t seconds) { m_ttl = seconds; }
 
 private:
     static int64_t Now();
@@ -36,7 +38,7 @@ private:
 
     mutable std::mutex m_mutex;
     std::unordered_map<std::string, WebSession> m_sessions;
-    int64_t m_ttl;
+    std::atomic<int64_t> m_ttl;
     int64_t m_lastPrune = 0;
 };
 

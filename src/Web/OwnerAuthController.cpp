@@ -58,7 +58,7 @@ void OwnerAuthController::Login(const std::shared_ptr<ApiCall> &call)
             call->Fail(500, "Cannot create a session");
             return;
         }
-        call->SetSessionCookie(token, static_cast<int>(m_context.ownerTokens.TtlSeconds()));
+        call->SetSessionCookie(token, kCookieSeconds);
         JsonValue data = JsonValue::MakeObject();
         data.Set("owner", ApiJson::FromOwner(*result.value));
         call->Ok(std::move(data));

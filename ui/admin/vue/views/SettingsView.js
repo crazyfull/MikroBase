@@ -22,8 +22,8 @@ export default {
       ...(auth.isMainOwner
         ? [
             { key: 'radius', label: 'RADIUS' },
-            { key: 'sessions', label: 'Sessions' },
-            { key: 'web', label: 'Web & HTTPS' },
+            { key: 'sessions', label: 'Session history' },
+            { key: 'web', label: 'Web server' },
             { key: 'database', label: 'Database' },
           ]
         : []),
@@ -67,7 +67,7 @@ export default {
     // ---- main owner settings
     const values = reactive({
       'radius.auth_port': 1812, 'radius.acct_port': 1813, 'radius.coa_port': 3799, 'radius.interim_interval': 300,
-      'radius.session_keep_days': 90, 'radius.max_sessions_per_user': 100, 'web.port': 8080,
+      'radius.session_keep_days': 90, 'radius.max_sessions_per_user': 100, 'web.port': 8080, 'web.session_minutes': 10080,
     })
     const saveValues = (keys, flag) =>
       run(flag, async () => {
@@ -149,10 +149,10 @@ export default {
       </form>
 
       <form v-show="tab === 'sites'" class="forms-sample mb-4" @submit.prevent="saveSites">
-        <p class="card-description">The addresses of your owner panel and your customers' portal. Both are served on the same port as this page. Point the DNS record of a domain to this server.</p>
+        <p class="card-description">The addresses of your panel and your customers' portal. Both are served on the same port as this page. Point the DNS record of a domain to this server.</p>
         <hr />
         <div class="col-lg-6 px-0">
-          <h6>Owner panel <small class="text-muted">{{ sitePreview }}</small></h6>
+          <h6>Panel <small class="text-muted">{{ sitePreview }}</small></h6>
           <div class="form-group"><label>Domain or sub-domain</label><input v-model="sites.panelHost" class="form-control" placeholder="panel.myshop.com (empty = any domain)" /></div>
           <div class="form-group"><label>Path</label><input v-model="sites.panelPath" class="form-control" placeholder="/manage (empty = the root)" /></div>
           <h6 class="mt-4">User portal <small class="text-muted">{{ portalPreview }}</small></h6>
@@ -186,12 +186,17 @@ export default {
       </form>
 
       <form v-if="auth.isMainOwner" v-show="tab === 'web'" class="forms-sample mb-4" @submit.prevent="saveHttps">
-        <p class="card-description">The web port serves every owner panel and user portal (told apart by domain and path).</p>
+        <p class="card-description">The web port serves every panel and user portal (told apart by domain and path).</p>
         <hr />
         <div class="col-lg-6 px-0">
           <div class="form-group">
             <label>HTTP port</label>
             <div class="input-group"><input v-model="values['web.port']" type="number" class="form-control" /><BaseButton variant="outline-secondary" :loading="busy.webport" @click="saveValues(['web.port'], 'webport')">Save port</BaseButton></div>
+          </div>
+          <div class="form-group">
+            <label>Stay signed in (minutes without activity)</label>
+            <div class="input-group"><input v-model="values['web.session_minutes']" type="number" min="5" class="form-control" /><BaseButton variant="outline-secondary" :loading="busy.websession" @click="saveValues(['web.session_minutes'], 'websession')">Save</BaseButton></div>
+            <small class="text-muted">default 10080 (7 days). Applies to panels and portals; used now, no restart needed.</small>
           </div>
           <hr />
           <h6>HTTPS</h6>

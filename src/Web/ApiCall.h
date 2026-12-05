@@ -16,6 +16,9 @@ namespace mikrobase {
 // One API request as the controllers see it: the parsed JSON body, the URL parameters, the session of the caller,
 // and the way to answer. The answer may be given later from any thread (a database callback); only the first
 // answer counts. The reply is always {"ok":true,"data":...} or {"ok":false,"error":"..."}.
+// the cookie of a sign-in lives long; the server side token store ends idle sign-ins (setting web.session_minutes)
+constexpr int kCookieSeconds = 400 * 24 * 3600;
+
 class ApiCall
 {
 public:

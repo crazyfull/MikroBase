@@ -24,7 +24,7 @@ const std::vector<Table> &Tables()
         {"users", {"id", "owner_id", "username", "password", "shared_users", "enable", "description", "phone", "email", "telegram",
                   "total_download", "total_upload", "total_uptime", "created_at"}, true},
         {"routers", {"id", "owner_id", "name", "address", "secret", "coa_port", "coa_secret", "enable"}, true},
-        {"user_profiles", {"id", "user_id", "profile_id", "status", "assigned_at", "started_at", "expires_at",
+        {"user_profiles", {"id", "user_id", "profile_id", "status", "assigned_at", "started_at", "expires_at", "ended_at",
                            "download_remaining", "upload_remaining", "total_remaining"}, true},
         {"router_stats", {"router_id", "auth_requests", "auth_accepts", "auth_rejects", "acct_requests", "bad_requests", "reset_at"}, false},
         {"sessions", {"id", "owner_id", "user_id", "router_id", "username", "acct_session_id", "framed_ip",

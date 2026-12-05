@@ -28,6 +28,7 @@ struct UserProfile
     int64_t assignedAt = 0;          // unix seconds
     int64_t startedAt = 0;           // 0 = not started
     int64_t expiresAt = 0;           // 0 = never (or not started yet)
+    int64_t endedAt = 0;             // when it expired (0 = not expired)
     int64_t downloadRemaining = Unlimited;   // bytes, Unlimited (-1) = no limit
     int64_t uploadRemaining = Unlimited;     // bytes, Unlimited (-1) = no limit
     int64_t totalRemaining = Unlimited;      // download + upload together, Unlimited (-1) = no limit

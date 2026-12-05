@@ -5,7 +5,7 @@
 namespace mikrobase {
 
 static const char *UserProfileColumns =
-    "id, user_id, profile_id, status, assigned_at, started_at, expires_at, download_remaining, upload_remaining, total_remaining";
+    "id, user_id, profile_id, status, assigned_at, started_at, expires_at, ended_at, download_remaining, upload_remaining, total_remaining";
 
 static UserProfile MapUserProfile(const DatabaseResult &result, size_t row)
 {
@@ -17,6 +17,7 @@ static UserProfile MapUserProfile(const DatabaseResult &result, size_t row)
     userProfile.assignedAt = result.At(row, "assigned_at").AsInt64();
     userProfile.startedAt = result.At(row, "started_at").AsInt64();
     userProfile.expiresAt = result.At(row, "expires_at").AsInt64();
+    userProfile.endedAt = result.At(row, "ended_at").AsInt64();
     userProfile.downloadRemaining = result.At(row, "download_remaining").AsInt64();
     userProfile.uploadRemaining = result.At(row, "upload_remaining").AsInt64();
     userProfile.totalRemaining = result.At(row, "total_remaining").AsInt64();
@@ -60,7 +61,7 @@ void UserProfileRepository::Assign(int64_t ownerId, int64_t userId, int64_t prof
 }
 
 static const char *DetailSelect =
-    "SELECT up.id, up.user_id, up.profile_id, up.status, up.assigned_at, up.started_at, up.expires_at, "
+    "SELECT up.id, up.user_id, up.profile_id, up.status, up.assigned_at, up.started_at, up.expires_at, up.ended_at, "
     "up.download_remaining, up.upload_remaining, up.total_remaining, p.name, p.name_for_users, p.validity_seconds, "
     "p.download_limit, p.upload_limit, p.total_limit, p.rate_limit "
     "FROM user_profiles up JOIN profiles p ON p.id = up.profile_id ";
@@ -238,9 +239,9 @@ void UserProfileRepository::AddUsage(int64_t userProfileId, int64_t downloadByte
                                   "WHERE id = (SELECT user_id FROM user_profiles WHERE id = ?)",
                                   {downloadBytes, uploadBytes, userProfileId}),
                 [this, userProfileId, changed, callback](DatabaseResult &&) {
-                    Run(DatabaseStatement("UPDATE user_profiles SET status = 'expired' WHERE id = ? AND status = 'active' "
+                    Run(DatabaseStatement("UPDATE user_profiles SET status = 'expired', ended_at = ? WHERE id = ? AND status = 'active' "
                                           "AND (download_remaining = 0 OR upload_remaining = 0 OR total_remaining = 0)",
-                                          {userProfileId}),
+                                          {Now(), userProfileId}),
                         [changed, callback](DatabaseResult &&) { callback(RepositoryResult<int64_t>::Success(changed)); });
                 });
         });
@@ -248,17 +249,21 @@ void UserProfileRepository::AddUsage(int64_t userProfileId, int64_t downloadByte
 
 void UserProfileRepository::SetStatus(int64_t userProfileId, UserProfileStatus status, RepositoryCallback<int64_t> callback)
 {
-    ExecuteForCount(DatabaseStatement("UPDATE user_profiles SET status = ? WHERE id = ?",
-                                      {UserProfileStatusName(status), userProfileId}),
+    // the moment a profile expires is recorded; going back to another status clears it
+    ExecuteForCount(DatabaseStatement("UPDATE user_profiles SET status = ?, ended_at = ? WHERE id = ?",
+                                      {UserProfileStatusName(status), status == UserProfileStatus::Expired ? Now() : int64_t(0),
+                                       userProfileId}),
                     std::move(callback));
 }
 
 void UserProfileRepository::ExpireFinished(int64_t now, RepositoryCallback<int64_t> callback)
 {
-    ExecuteForCount(DatabaseStatement("UPDATE user_profiles SET status = 'expired' WHERE status = 'active' AND "
+    ExecuteForCount(DatabaseStatement("UPDATE user_profiles SET status = 'expired', "
+                                      "ended_at = CASE WHEN expires_at > 0 AND expires_at <= ? THEN expires_at ELSE ? END "
+                                      "WHERE status = 'active' AND "
                                       "((expires_at > 0 AND expires_at <= ?) OR download_remaining = 0 OR upload_remaining = 0 "
                                       "OR total_remaining = 0)",
-                                      {now}),
+                                      {now, now, now}),
                     std::move(callback));
 }
 

@@ -55,3 +55,12 @@ textarea.form-control { min-height: 90px; }
 .dd-flip.dd-enter-from, .dd-flip.dd-leave-to { transform: translate3d(0, 30px, 0); }
 /* ---- disabled fields keep the dark theme ---- */
 .form-select:disabled, .form-control:disabled { background-color: #1b1f27; color: #6c7293; opacity: .7; }
+/* ---- tabs: always one row, scroll sideways on narrow screens ---- */
+.nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.nav-tabs::-webkit-scrollbar { display: none; }
+.nav-tabs .nav-item { flex: 0 0 auto; }
+.nav-tabs .nav-link { white-space: nowrap; }
+/* ---- a disabled row: dimmed, but its action icons keep working ---- */
+tr.disabled { pointer-events: auto !important; }
+tr.disabled > td { color: #464953; }
+tr.disabled > td a { color: #6c7293; }

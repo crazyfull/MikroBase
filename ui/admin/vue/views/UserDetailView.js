@@ -115,7 +115,7 @@ export default {
           <tr v-for="p in user.profiles" :key="p.id">
             <td>{{ p.name }}</td>
             <td><span class="badge" :class="'badge-' + tone(p.status)">{{ p.status }}</span></td>
-            <td>{{ remainingLabel(p) }}<small v-if="p.expiresAt && p.status === 'active'" class="d-block text-muted">{{ date(p.expiresAt) }}</small></td>
+            <td>{{ remainingLabel(p) }}<small v-if="p.expiresAt && p.status === 'active'" class="d-block text-muted">{{ date(p.expiresAt) }}</small><small v-else-if="p.status === 'expired' && p.endedAt" class="d-block text-muted">expired {{ date(p.endedAt) }}</small></td>
             <td>{{ profileVolumeText(p) }}</td>
             <td><small>↑ {{ p.rateUpload || '∞' }} · ↓ {{ p.rateDownload || '∞' }}</small></td>
             <td class="text-center"><a class="fa fa-lg fa-trash cursor-pointer" title="Remove" @click="removeProfile(p)"></a></td>

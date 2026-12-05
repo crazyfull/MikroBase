@@ -82,22 +82,21 @@ export default {
     </PageHeader>
     <div class="table-responsive">
       <table class="table table-hover">
-        <thead><tr><th>Name</th><th>Address</th><th>CoA port</th><th>State</th>
+        <thead><tr><th>Name</th><th>Address</th><th>CoA port</th>
           <th title="Access-Request packets">Auth requests</th><th title="Access-Accept answers">Accepted</th><th title="Access-Reject answers">Rejected</th><th title="Accounting-Request packets">Accounting requests</th><th title="Packets that could not be understood or verified">Broken requests</th>
           <th width="2%"></th><th width="2%"></th><th width="2%"></th></tr></thead>
         <tbody>
-          <tr v-for="r in catalog.routers" :key="r.id">
+          <tr v-for="r in catalog.routers" :key="r.id" :class="{ disabled: !r.enable, 'fst-italic': !r.enable }">
             <td>{{ r.name }}</td>
             <td>{{ r.address === '0.0.0.0' ? '0.0.0.0 (any)' : r.address }}</td>
             <td>{{ r.coaPort }}</td>
-            <td><span class="badge" :class="r.enable ? 'badge-success' : 'badge-secondary'">{{ r.enable ? 'enabled' : 'disabled' }}</span></td>
             <td>{{ n(r.stats.authRequests) }}</td><td>{{ n(r.stats.authAccepts) }}</td><td>{{ n(r.stats.authRejects) }}</td>
             <td>{{ n(r.stats.acctRequests) }}</td><td>{{ n(r.stats.badRequests) }}</td>
             <td class="text-center"><a class="fa fa-lg fa-refresh cursor-pointer" :title="'Reset statistics (since ' + since(r.stats.resetAt) + ')'" @click="reset(r)"></a></td>
             <td class="text-center"><a class="fa fa-lg fa-trash cursor-pointer" title="Delete" @click="remove(r)"></a></td>
             <td class="text-center"><a class="fa fa-lg fa-edit cursor-pointer" title="Edit" @click="openEdit(r)"></a></td>
           </tr>
-          <tr v-if="loaded && !catalog.routers.length"><td colspan="12" class="text-center text-muted py-4">No routers yet.</td></tr>
+          <tr v-if="loaded && !catalog.routers.length"><td colspan="11" class="text-center text-muted py-4">No routers yet.</td></tr>
         </tbody>
       </table>
     </div>

@@ -40,6 +40,7 @@ bool DatabaseSeeder::Seed(std::string &error)
         {SettingKeys::WebPort, "8080"},
         {SettingKeys::InterimSeconds, "60"},
         {SettingKeys::SessionKeepDays, "90"},
+        {SettingKeys::WebSessionMinutes, "10080"},
         {SettingKeys::MaxSessionsPerUser, "100"},
     };
     for (const auto &setting : defaults) {

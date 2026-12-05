@@ -58,9 +58,9 @@ static void TestSchema(Database &db)
     SchemaMigrator migrator(db);
     std::string error;
     Check(migrator.Migrate(error), "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 3, "schema version is 3");
+    Check(migrator.CurrentVersion(error) == 4, "schema version is 4");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 3, "schema version is still 3");
+    Check(migrator.CurrentVersion(error) == 4, "schema version is still 4");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -303,6 +303,10 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
 
     auto expired = Await<int64_t>([&](auto cb) { userProfiles.ExpireFinished(running.value->expiresAt + 1, cb); });
     Check(expired.ok && expired.value == 1, "ExpireFinished() expires the active profiles whose validity is over");
+    auto endedList = Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(aliId.value, cb); });
+    Check(endedList.ok && endedList.value.size() == 2 && endedList.value[1].status == UserProfileStatus::Expired &&
+              endedList.value[1].endedAt == endedList.value[1].expiresAt && endedList.value[0].endedAt > 0,
+          "a profile that ran out of time records the moment it expired (its expiry time)");
 
     auto deleteUsedProfile = Await<int64_t>([&](auto cb) { profiles.Delete(ownerA, monthlyId.value, cb); });
     Check(!deleteUsedProfile.ok, "a profile that is given to a user cannot be deleted");

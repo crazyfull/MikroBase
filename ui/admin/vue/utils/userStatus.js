@@ -23,25 +23,26 @@ export function userFlags(user, profile) {
 export function remainingLabel(profile) {
   if (!profile) return '—'
   if (profile.status === 'waiting') return 'unused'
-  if (profile.status === 'expired') return 'expired'
   if (!profile.expiresAt) return 'unlimited'
+  // an expired profile still shows the time that was left when it ended
+  if (profile.status === 'expired') return profile.remainingSeconds > 0 ? formatDuration(profile.remainingSeconds, { parts: 2 }) : '0'
   return formatDuration(profile.remainingSeconds, { parts: 2 })
 }
 
 export function remainingSeconds(profile) {
   if (!profile) return -Number.MAX_SAFE_INTEGER
   if (profile.status === 'waiting') return Number.MAX_SAFE_INTEGER - 1
-  if (profile.status === 'expired') return -1
   if (!profile.expiresAt) return Number.MAX_SAFE_INTEGER
+  if (profile.status === 'expired') return profile.remainingSeconds - 1e9
   return profile.remainingSeconds
 }
 
-/** The volume of a profile in one short text, e.g. "↓ 3 GB / 10 GB · ↑ ∞ · Σ 20 GB". */
+/** The volume of a profile in one short text, e.g. "20 GB/50 GB · ↓ 3 GB/10 GB". */
 export function profileVolumeText(p) {
   const left = (remaining, limit) => (!limit ? null : `${formatBytes(Math.max(0, remaining))}/${formatBytes(limit)}`)
   const parts = []
   const total = left(p.totalRemaining, p.totalLimit)
-  if (total) parts.push(`Both ${total}`)
+  if (total) parts.push(total)
   const dl = left(p.downloadRemaining, p.downloadLimit)
   if (dl) parts.push(`↓ ${dl}`)
   const ul = left(p.uploadRemaining, p.uploadLimit)

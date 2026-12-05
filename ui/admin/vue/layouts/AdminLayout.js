@@ -23,7 +23,7 @@ export default {
       { name: 'online', label: 'Online Users', icon: 'fa-eye' },
       { name: 'profiles', label: 'Profiles', icon: 'fa-id-card' },
       { name: 'routers', label: 'Routers', icon: 'fa-server' },
-      { name: 'owners', label: 'Owners', icon: 'fa-users', mainOnly: true },
+      { name: 'owners', label: 'Members', icon: 'fa-users', mainOnly: true },
       { name: 'settings', label: 'Settings', icon: 'fa-gear' },
     ].filter((i) => !i.mainOnly || auth.isMainOwner),
   )

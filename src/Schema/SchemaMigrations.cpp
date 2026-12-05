@@ -131,12 +131,19 @@ CREATE TABLE router_stats (
 );
 )SQL";
 
+// The moment a profile expired is kept, so the time that was left (and the date) can still be shown.
+static const char *ProfileEndedSchema = R"SQL(
+ALTER TABLE user_profiles ADD COLUMN ended_at BIGINT NOT NULL DEFAULT 0;
+UPDATE user_profiles SET ended_at = CASE WHEN expires_at > 0 THEN expires_at ELSE started_at END WHERE status = 'expired';
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
         {1, "initial schema", InitialSchema},
         {2, "owner panel and portal addresses", OwnerSitesSchema},
         {3, "user contact data, total limit, user totals, router statistics", UserDataSchema},
+        {4, "expiry time of user profiles", ProfileEndedSchema},
     };
     return migrations;
 }

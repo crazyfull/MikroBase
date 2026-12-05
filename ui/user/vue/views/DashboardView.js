@@ -16,7 +16,7 @@ export default {
     // one meter for download / upload / both: remaining of the limit
     const meters = (p) =>
       [
-        { key: 'total', label: 'Both (download + upload)', remaining: p.totalRemaining, limit: p.totalLimit },
+        { key: 'total', label: 'Traffic', remaining: p.totalRemaining, limit: p.totalLimit },
         { key: 'dl', label: 'Download', remaining: p.downloadRemaining, limit: p.downloadLimit },
         { key: 'ul', label: 'Upload', remaining: p.uploadRemaining, limit: p.uploadLimit },
       ].filter((m) => m.limit > 0)
@@ -25,7 +25,7 @@ export default {
 
     function timeLine(p) {
       if (p.status === 'waiting') return `Starts with your first login (${p.validitySeconds ? formatDuration(p.validitySeconds, { parts: 2 }) : 'no time limit'})`
-      if (p.status === 'expired') return 'Expired'
+      if (p.status === 'expired') return `Expired ${date(p.endedAt)}` + (p.expiresAt && p.remainingSeconds > 0 ? ` · ${formatDuration(p.remainingSeconds, { parts: 3 })} were left` : '')
       if (!p.expiresAt) return 'No time limit'
       return `${formatDuration(p.remainingSeconds, { parts: 3 })} left · ends ${date(p.expiresAt)}`
     }

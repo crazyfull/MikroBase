@@ -21,6 +21,7 @@ const std::map<std::string, Rule> &Rules()
         {SettingKeys::WebPort, {1, 65535}},
         {SettingKeys::InterimSeconds, {10, 3600}},
         {SettingKeys::SessionKeepDays, {0, 3650}},
+        {SettingKeys::WebSessionMinutes, {5, 525600}},
         {SettingKeys::MaxSessionsPerUser, {10, 100000}},
     };
     return rules;
@@ -88,6 +89,11 @@ void SettingsController::Register(ApiRouter &router)
         auto writing = std::make_shared<Writing>();
         writing->pending = static_cast<int>(changes.size());
         for (const auto &change : changes) {
+            if (change.first == SettingKeys::WebSessionMinutes) {     // applies at once
+                const int64_t seconds = std::stoll(change.second) * 60;
+                m_context.ownerTokens.SetTtl(seconds);
+                m_context.userTokens.SetTtl(seconds);
+            }
             m_context.settings.Set(change.first, change.second, [call, writing](RepositoryResult<int64_t> &&result) {
                 if (!result.ok) {
                     std::lock_guard<std::mutex> lock(writing->mutex);

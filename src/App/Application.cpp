@@ -292,6 +292,11 @@ int Application::Main(int argc, char **argv)
                                                    [&] { radius->Stop(); },
                                                    [&](std::string &err) { return radius->Start(err); });
         context->system = control.get();
+        {
+            const int64_t seconds = static_cast<int64_t>(IntSetting(values, SettingKeys::WebSessionMinutes, 10080)) * 60;
+            context->ownerTokens.SetTtl(seconds);
+            context->userTokens.SetTtl(seconds);
+        }
 
         WebApp::Options webOptions;
         webOptions.listenIp = config.listenIp;
