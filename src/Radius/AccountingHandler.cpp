@@ -206,6 +206,7 @@ void AccountingHandler::Stop(const Report &report)
     const int64_t routerId = report.router->id;
     OnlineSession session;
     std::string cause = report.terminateCause;
+    bool rowClosed = false;
 
     if (m_context.table.Remove(routerId, report.acctSessionId, &session)) {
         // the normal end
@@ -215,6 +216,7 @@ void AccountingHandler::Stop(const Report &report)
             return;                         // unknown session: nothing to close
         session = std::move(killed.session);
         cause = killed.cause;               // our reason is more useful than the router's
+        rowClosed = killed.rowClosed;
     }
 
     if (report.hasCounters) {
@@ -223,14 +225,22 @@ void AccountingHandler::Stop(const Report &report)
         if (session.userProfileId != 0 && (downloadDelta > 0 || uploadDelta > 0))
             m_context.userProfiles.AddUsage(session.userProfileId, downloadDelta, uploadDelta, [](RepositoryResult<int64_t> &&) {});
     }
-    m_terminator.CloseRow(session, cause);
+    if (!rowClosed)
+        m_terminator.CloseRow(session, cause);
+    else if (session.router)
+        m_context.sessions.UpdateClosedBytes(session.router->id, session.acctSessionId, session.downloadTotal, session.uploadTotal,
+                                             [](RepositoryResult<int64_t> &&) {});
 }
 
 void AccountingHandler::Restore(const SessionRecord &record)
 {
     std::shared_ptr<const Router> router = m_context.routers.Cache().FindById(record.routerId);
-    if (!router)
-        return;                             // router deleted or disabled meanwhile: nothing can be disconnected anyway
+    if (!router) {
+        // router deleted or disabled meanwhile: nothing can be disconnected, and the row would stay "online" forever
+        m_context.sessions.Close(record.routerId, record.acctSessionId, record.downloadBytes, record.uploadBytes, "Lost-Session",
+                                 [](RepositoryResult<int64_t> &&) {});
+        return;
+    }
 
     OnlineSession session;
     session.dbId = record.id;

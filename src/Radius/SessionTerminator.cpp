@@ -12,8 +12,11 @@ void SessionTerminator::Kill(OnlineSession &session, const std::string &cause)
         return;     // 'session' is gone now: it must not be used again
 
     m_context.disconnect.Disconnect(copy);
+    // The session leaves the online list of the panel at once: its history row is closed now, not when the router
+    // answers (a router that never sends Stop would leave a zombie row). Late bytes are still charged to the profile.
+    CloseRow(copy, cause);
     const int64_t until = static_cast<int64_t>(std::time(nullptr)) + m_context.settings.killedKeepSeconds;
-    m_context.table.AddKilled(std::move(copy), cause, until);
+    m_context.table.AddKilled(std::move(copy), cause, until, true);
 }
 
 bool SessionTerminator::Kill(int64_t routerId, const std::string &acctSessionId, const std::string &cause)

@@ -19,6 +19,7 @@ export default {
     const tabs = computed(() => [
       { key: 'account', label: 'Account' },
       { key: 'sites', label: 'Addresses' },
+      { key: 'cleanup', label: 'Cleanup' },
       ...(auth.isMainOwner
         ? [
             { key: 'radius', label: 'RADIUS' },
@@ -64,6 +65,23 @@ export default {
       await run('sites', () => settingsApi.saveMySites({ ...sites }), 'The addresses were saved. They work right away.')
     }
 
+    // ---- cleanup of long expired users
+    const cleanup = reactive({ auto: 0, days: 30, count: null })
+    const saveCleanupAuto = () => run('cleanauto', () => settingsApi.saveCleanup(Number(cleanup.auto)), 'Saved.')
+    async function countCleanup() {
+      const days = Number(cleanup.days)
+      if (!(days >= 1)) return notify.error('Enter the number of days (1 or more).')
+      if (await run('cleancount', async () => { cleanup.count = (await settingsApi.runCleanup(days, true)).count }, null)) return
+    }
+    async function runCleanup() {
+      const days = Number(cleanup.days)
+      if (!(days >= 1)) return notify.error('Enter the number of days (1 or more).')
+      await countCleanup()
+      if (!cleanup.count) return notify.info ? notify.info('No user matches.') : notify.success('No user matches.')
+      if (!(await confirm({ title: 'Delete expired users', message: `Permanently delete ${cleanup.count} user(s) whose profiles all expired ${days} or more days ago?`, confirmText: 'Delete', variant: 'danger' }))) return
+      if (await run('cleanrun', async () => { const r = await settingsApi.runCleanup(days, false); notify.success(`${r.deleted} user(s) deleted.`) }, null)) cleanup.count = null
+    }
+
     // ---- main owner settings
     const values = reactive({
       'radius.auth_port': 1812, 'radius.acct_port': 1813, 'radius.coa_port': 3799, 'radius.interim_interval': 300,
@@ -79,9 +97,15 @@ export default {
 
     // ---- HTTPS
     const https = reactive({ enabled: false, port: 8443, forceHttps: false, mode: 'selfsigned', certPath: '', keyPath: '', certPem: '', keyPem: '', source: 'pem' })
-    async function saveHttps() {
+    let webPortSaved = 0
+    // one Save button for the whole tab: port, login lifetime and HTTPS
+    async function saveWeb() {
       if (https.forceHttps && !https.enabled) return notify.error('Force HTTPS needs HTTPS to be enabled.')
       if (https.enabled && https.forceHttps && !(await confirm({ title: 'Force HTTPS', message: 'After the restart the plain HTTP port only redirects to HTTPS. If the certificate does not work you lose the panel; then run "mikrobase --reset-https" on the server. Continue?', confirmText: 'Save', variant: 'warning' }))) return
+      const portBefore = webPortSaved
+      if (!(await run('https', () => settingsApi.save({ 'web.port': Number(values['web.port']), 'web.session_minutes': Number(values['web.session_minutes']) }), null))) return
+      webPortSaved = Number(values['web.port'])
+      if (webPortSaved !== portBefore) restartNeeded.value = true
       const body = { enabled: https.enabled, port: Number(https.port), forceHttps: https.forceHttps, mode: https.mode }
       if (https.mode === 'custom') {
         if (https.source === 'pem') Object.assign(body, { certPem: https.certPem, keyPem: https.keyPem })
@@ -112,8 +136,10 @@ export default {
     async function load() {
       try {
         Object.assign(sites, await settingsApi.mySites())
+        cleanup.auto = (await settingsApi.cleanup()).days
         if (auth.isMainOwner) {
           Object.assign(values, await settingsApi.get())
+          webPortSaved = Number(values['web.port'])
           const h = await settingsApi.https()
           Object.assign(https, { enabled: h.enabled, port: h.port, forceHttps: h.forceHttps, mode: h.mode, certPath: h.certPath, keyPath: h.keyPath, source: h.certPath ? 'path' : 'pem' })
           db.current = await settingsApi.database()
@@ -127,7 +153,7 @@ export default {
     const sitePreview = computed(() => `${sites.panelHost || location.hostname}${sites.panelPath || ''}/`)
     const portalPreview = computed(() => `${sites.portalHost || location.hostname}${sites.portalPath || '/portal'}/`)
 
-    return { auth, tabs, tab, busy, restartNeeded, pw, changePassword, sites, saveSites, sitePreview, portalPreview, values, saveValues, https, saveHttps, restart, db, dbHint, switchDatabase }
+    return { cleanup, saveCleanupAuto, countCleanup, runCleanup, auth, tabs, tab, busy, restartNeeded, pw, changePassword, sites, saveSites, sitePreview, portalPreview, values, saveValues, https, saveWeb, restart, db, dbHint, switchDatabase }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
@@ -163,6 +189,26 @@ export default {
         <BaseButton type="submit" :loading="busy.sites">Save</BaseButton>
       </form>
 
+      <div v-show="tab === 'cleanup'" class="forms-sample mb-4">
+        <p class="card-description">Users whose profiles are all expired (none active or unused) can be deleted a number of days after their last profile ended.</p>
+        <hr />
+        <div class="col-lg-6 px-0">
+          <form class="form-group" @submit.prevent="saveCleanupAuto">
+            <label>Automatic clean-up (days after expiry, 0 = off)</label>
+            <div class="input-group"><input v-model="cleanup.auto" type="number" min="0" max="3650" class="form-control" /><BaseButton type="submit" variant="outline-secondary" :loading="busy.cleanauto">Save</BaseButton></div>
+            <small class="text-muted">checked every hour; deleted users cannot be restored.</small>
+          </form>
+          <hr />
+          <div class="form-group">
+            <label>Clean now: expired for at least (days)</label>
+            <input v-model="cleanup.days" type="number" min="1" max="3650" class="form-control" @input="cleanup.count = null" />
+            <small v-if="cleanup.count !== null" class="text-muted">{{ cleanup.count }} user(s) match.</small>
+          </div>
+          <BaseButton variant="outline-secondary" class="me-2" :loading="busy.cleancount" @click="countCleanup">Preview</BaseButton>
+          <BaseButton variant="danger" :loading="busy.cleanrun" @click="runCleanup">Delete</BaseButton>
+        </div>
+      </div>
+
       <form v-if="auth.isMainOwner" v-show="tab === 'radius'" class="forms-sample mb-4" @submit.prevent="saveValues(['radius.auth_port', 'radius.acct_port', 'radius.coa_port', 'radius.interim_interval'], 'radius')">
         <p class="card-description">RADIUS ports apply after a restart.</p>
         <hr />
@@ -185,17 +231,17 @@ export default {
         <BaseButton type="submit" :loading="busy.sessions">Save</BaseButton>
       </form>
 
-      <form v-if="auth.isMainOwner" v-show="tab === 'web'" class="forms-sample mb-4" @submit.prevent="saveHttps">
+      <form v-if="auth.isMainOwner" v-show="tab === 'web'" class="forms-sample mb-4" @submit.prevent="saveWeb">
         <p class="card-description">The web port serves every panel and user portal (told apart by domain and path).</p>
         <hr />
         <div class="col-lg-6 px-0">
           <div class="form-group">
             <label>HTTP port</label>
-            <div class="input-group"><input v-model="values['web.port']" type="number" class="form-control" /><BaseButton variant="outline-secondary" :loading="busy.webport" @click="saveValues(['web.port'], 'webport')">Save port</BaseButton></div>
+            <input v-model="values['web.port']" type="number" class="form-control" />
           </div>
           <div class="form-group">
             <label>Stay signed in (minutes without activity)</label>
-            <div class="input-group"><input v-model="values['web.session_minutes']" type="number" min="5" class="form-control" /><BaseButton variant="outline-secondary" :loading="busy.websession" @click="saveValues(['web.session_minutes'], 'websession')">Save</BaseButton></div>
+            <input v-model="values['web.session_minutes']" type="number" min="5" class="form-control" />
             <small class="text-muted">default 10080 (7 days). Applies to panels and portals; used now, no restart needed.</small>
           </div>
           <hr />
@@ -222,7 +268,7 @@ export default {
             </template>
           </template>
         </div>
-        <BaseButton type="submit" :loading="busy.https">Save HTTPS</BaseButton>
+        <BaseButton type="submit" :loading="busy.https">Save</BaseButton>
       </form>
 
       <div v-if="auth.isMainOwner" v-show="tab === 'database'" class="forms-sample mb-4">

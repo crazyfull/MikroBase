@@ -69,7 +69,7 @@ void SessionController::Register(ApiRouter &router)
                 return;
             }
             if (m_context.radius)
-                m_context.radius->KillSessionAsync(found.value->routerId, found.value->acctSessionId, "Admin-Reset");
+                m_context.radius->KillSessionAsync(found.value->routerId, found.value->acctSessionId, "Admin-Reset", found.value->id);
             call->Ok();
         });
     });

@@ -64,3 +64,15 @@ textarea.form-control { min-height: 90px; }
 tr.disabled { pointer-events: auto !important; }
 tr.disabled > td { color: #464953; }
 tr.disabled > td a { color: #6c7293; }
+.refresh-left { display: inline-block; min-width: 2.2em; text-align: right; font-variant-numeric: tabular-nums; }
+.brand-version { font-size: 10px; font-weight: 400; margin-left: 5px; color: #6c7293; vertical-align: baseline; letter-spacing: 0; }
+/* ---- compact modal forms ---- */
+.compact-form .form-group { margin-bottom: 0.65rem; }
+.compact-form label { margin-bottom: 0.25rem; font-size: 0.8rem; }
+.compact-form .row { --bs-gutter-x: 0.75rem; }
+/* ---- page header: wraps on narrow screens, equal action buttons ---- */
+.page-header { flex-wrap: wrap; gap: 0.5rem; }
+.page-header .page-title { min-width: 0; overflow-wrap: anywhere; }
+.page-header > div { flex-wrap: wrap; }
+.head-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-width: 34px; }
+.head-btn i { font-size: 14px; line-height: 1; }

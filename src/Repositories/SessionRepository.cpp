@@ -60,6 +60,24 @@ void SessionRepository::Close(int64_t routerId, const std::string &acctSessionId
                     std::move(callback));
 }
 
+void SessionRepository::UpdateClosedBytes(int64_t routerId, const std::string &acctSessionId, int64_t downloadBytes,
+                                          int64_t uploadBytes, RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("UPDATE sessions SET download_bytes = ?, upload_bytes = ? "
+                                      "WHERE router_id = ? AND acct_session_id = ? AND active = 0",
+                                      {downloadBytes, uploadBytes, routerId, acctSessionId}),
+                    std::move(callback));
+}
+
+void SessionRepository::CloseById(int64_t sessionId, const std::string &terminateCause, RepositoryCallback<int64_t> callback)
+{
+    const int64_t now = Now();
+    ExecuteForCount(DatabaseStatement("UPDATE sessions SET last_update = ?, ended_at = ?, terminate_cause = ?, active = 0 "
+                                      "WHERE id = ? AND active = 1",
+                                      {now, now, terminateCause, sessionId}),
+                    std::move(callback));
+}
+
 void SessionRepository::LoadActive(RepositoryCallback<std::vector<SessionRecord>> callback)
 {
     QueryRows<SessionRecord>(DatabaseStatement(std::string("SELECT ") + SessionColumns +

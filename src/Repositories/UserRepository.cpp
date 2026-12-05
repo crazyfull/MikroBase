@@ -166,6 +166,54 @@ void UserRepository::AddUptime(int64_t userId, int64_t seconds, RepositoryCallba
                     std::move(callback));
 }
 
+void UserRepository::ResetTotals(int64_t userId, RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("UPDATE users SET total_download = 0, total_upload = 0, total_uptime = 0 WHERE id = ?", {userId}),
+                    std::move(callback));
+}
+
+// Shared part of the clean-up statements: `u` is the users table, the cut-off is the last placeholder.
+static const char *ExpiredUserCondition =
+    "EXISTS (SELECT 1 FROM user_profiles e WHERE e.user_id = u.id AND e.status = 'expired') "
+    "AND NOT EXISTS (SELECT 1 FROM user_profiles a WHERE a.user_id = u.id AND a.status <> 'expired') "
+    "AND (SELECT MAX(m.ended_at) FROM user_profiles m WHERE m.user_id = u.id) BETWEEN 1 AND ?";
+
+void UserRepository::CountExpiredUsers(int64_t ownerId, int64_t days, RepositoryCallback<int64_t> callback)
+{
+    const int64_t cutoff = Now() - days * 86400;
+    Run(DatabaseStatement(std::string("SELECT COUNT(*) AS n FROM users u WHERE u.owner_id = ? AND ") + ExpiredUserCondition,
+                          {ownerId, cutoff}),
+        [callback](DatabaseResult &&result) {
+            if (!result.Ok())
+                callback(RepositoryResult<int64_t>::Failure(result.Error()));
+            else
+                callback(RepositoryResult<int64_t>::Success(result.At(0, "n").AsInt64()));
+        });
+}
+
+void UserRepository::DeleteExpiredUsers(int64_t ownerId, int64_t days, RepositoryCallback<int64_t> callback)
+{
+    const int64_t cutoff = Now() - days * 86400;
+    ExecuteForCount(DatabaseStatement(std::string("DELETE FROM users WHERE id IN (SELECT u.id FROM users u WHERE u.owner_id = ? AND ") +
+                                          ExpiredUserCondition + ")",
+                                      {ownerId, cutoff}),
+                    std::move(callback));
+}
+
+void UserRepository::DeleteExpiredUsersAuto(RepositoryCallback<int64_t> callback)
+{
+    // the cut-off depends on the owner: ended_at <= now - clean_days * 86400  <=>  ended_at + clean_days * 86400 <= now
+    const int64_t now = Now();
+    ExecuteForCount(DatabaseStatement("DELETE FROM users WHERE id IN (SELECT u.id FROM users u JOIN owners o ON o.id = u.owner_id "
+                                      "WHERE o.clean_days > 0 AND "
+                                      "EXISTS (SELECT 1 FROM user_profiles e WHERE e.user_id = u.id AND e.status = 'expired') "
+                                      "AND NOT EXISTS (SELECT 1 FROM user_profiles a WHERE a.user_id = u.id AND a.status <> 'expired') "
+                                      "AND (SELECT MAX(m.ended_at) FROM user_profiles m WHERE m.user_id = u.id) > 0 "
+                                      "AND (SELECT MAX(m2.ended_at) FROM user_profiles m2 WHERE m2.user_id = u.id) + o.clean_days * 86400 <= ?)",
+                                      {now}),
+                    std::move(callback));
+}
+
 void UserRepository::Count(int64_t ownerId, RepositoryCallback<int64_t> callback)
 {
     Run(DatabaseStatement("SELECT COUNT(*) AS n FROM users WHERE owner_id = ?", {ownerId}),

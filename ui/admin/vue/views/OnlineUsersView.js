@@ -6,13 +6,14 @@ import { sessionsApi } from '../api/index.js'
 import { useCatalogStore } from '../stores/catalog.js'
 import { useConfirm } from '../composables/useConfirm.js'
 import { useNotify, errorMessage } from '../composables/useNotify.js'
-import { usePolling } from '../composables/usePolling.js'
+import { useAutoRefresh } from '../composables/useAutoRefresh.js'
+import RefreshButton from '../components/ui/RefreshButton.js'
 import { useTableSort } from '../composables/useTableSort.js'
 import { formatBytes, formatDuration } from '../utils/format.js'
 
 export default {
   name: 'OnlineUsersView',
-  components: { PageHeader, SearchInput },
+  components: { PageHeader, SearchInput, RefreshButton },
   props: {},
   setup(props, { emit }) {
   const ZOMBIE_AFTER = 120 // seconds without an accounting packet
@@ -95,13 +96,14 @@ export default {
   }
 
   onMounted(async () => { await catalog.loadRouters().catch(() => {}); await load() })
-  usePolling(load, 20_000)
+  const { left, spinning, refresh } = useAutoRefresh(load, 20)
 
-    return { zombies, cleaning, removeZombies, useConfirm, useNotify, errorMessage, usePolling, useTableSort, formatBytes, formatDuration, ZOMBIE_AFTER, notify, confirm, sessions, now, loading, search, load, rows, filtered, sorted, toggle, icon, disconnect }
+    return { left, spinning, refresh, zombies, cleaning, removeZombies, useConfirm, useNotify, errorMessage, usePolling, useTableSort, formatBytes, formatDuration, ZOMBIE_AFTER, notify, confirm, sessions, now, loading, search, load, rows, filtered, sorted, toggle, icon, disconnect }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
     <PageHeader title="Online Users">
+      <RefreshButton :spinning="spinning" :left="left" @click="refresh" />
       <button class="btn btn-outline-danger btn-sm" :disabled="!zombies.length || cleaning" title="Disconnect every red (silent) session" @click="removeZombies">
         <i class="fa fa-trash me-1"></i>Remove red ({{ zombies.length }})
       </button>

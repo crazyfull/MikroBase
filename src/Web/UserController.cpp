@@ -132,6 +132,7 @@ void UserController::Register(ApiRouter &router)
                     call->Fail(404, "No such profile");
                     return;
                 }
+                m_context.KillUser(id, "Admin-Reset");     // first: its last bytes must not count into the fresh totals
                 m_context.userProfiles.DeleteAllForUser(id, [this, call, id, ownerId, profileId](RepositoryResult<int64_t> &&removed) {
                     if (!removed.ok) {
                         ApiErrors::FromRepository(call, removed.error);
@@ -143,6 +144,7 @@ void UserController::Register(ApiRouter &router)
                             return;
                         }
                         m_context.KillUser(id, "Admin-Reset");     // the new profile (speed) applies at the next login
+                        m_context.users.ResetTotals(id, [](RepositoryResult<int64_t> &&) {});
                         JsonValue data = JsonValue::MakeObject();
                         data.Set("id", assigned.value);
                         call->Ok(std::move(data));

@@ -53,7 +53,7 @@ export default {
   <div class="container-scroller">
     <nav id="sidebar" class="sidebar sidebar-offcanvas" :class="{ active: sidebarOpen }">
       <div class="sidebar-brand-wrapper d-none d-lg-flex align-items-center justify-content-center fixed-top">
-        <a class="navbar-brand brand-logo-mini" href="">MikroBase</a>
+        <a class="navbar-brand brand-logo-mini" href="">MikroBase<small v-if="auth.user && auth.user.version" class="brand-version">{{ auth.user.version }}</small></a>
       </div>
       <ul class="nav">
         <li class="nav-item nav-category"><span class="nav-link">Sections</span></li>
@@ -69,7 +69,7 @@ export default {
     <div class="container-fluid page-body-wrapper">
       <nav class="navbar p-0 fixed-top d-flex flex-row">
         <div class="navbar-brand-wrapper d-flex d-lg-none align-items-center justify-content-center">
-          <a class="navbar-brand brand-logo-mini" href="">MikroBase</a>
+          <a class="navbar-brand brand-logo-mini" href="">MikroBase<small v-if="auth.user && auth.user.version" class="brand-version">{{ auth.user.version }}</small></a>
         </div>
         <div class="navbar-menu-wrapper flex-grow d-flex align-items-stretch">
           <ul class="navbar-nav w-100"><li class="nav-item w-100"></li></ul>

@@ -84,9 +84,13 @@ void RadiusService::KillOwnerAsync(int64_t ownerId, const std::string &cause)
     m_context.Post([this, ownerId, cause] { m_terminator.KillOwner(ownerId, cause); });
 }
 
-void RadiusService::KillSessionAsync(int64_t routerId, const std::string &acctSessionId, const std::string &cause)
+void RadiusService::KillSessionAsync(int64_t routerId, const std::string &acctSessionId, const std::string &cause,
+                                     int64_t sessionDbId)
 {
-    m_context.Post([this, routerId, acctSessionId, cause] { m_terminator.Kill(routerId, acctSessionId, cause); });
+    m_context.Post([this, routerId, acctSessionId, cause, sessionDbId] {
+        if (!m_terminator.Kill(routerId, acctSessionId, cause) && sessionDbId != 0)
+            m_context.sessions.CloseById(sessionDbId, cause, [](RepositoryResult<int64_t> &&) {});
+    });
 }
 
 void RadiusService::SyncRouters()

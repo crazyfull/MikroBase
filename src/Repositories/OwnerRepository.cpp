@@ -5,7 +5,7 @@
 namespace mikrobase {
 
 static const char *OwnerColumns = "id, username, password_hash, name, enable, is_main, default_password, created_at, "
-                                  "panel_host, panel_path, portal_host, portal_path";
+                                  "panel_host, panel_path, portal_host, portal_path, clean_days";
 
 static Owner MapOwner(const DatabaseResult &result, size_t row)
 {
@@ -22,6 +22,7 @@ static Owner MapOwner(const DatabaseResult &result, size_t row)
     owner.panelPath = result.At(row, "panel_path").AsString();
     owner.portalHost = result.At(row, "portal_host").AsString();
     owner.portalPath = result.At(row, "portal_path").AsString();
+    owner.cleanDays = result.At(row, "clean_days").AsInt64();
     return owner;
 }
 
@@ -80,6 +81,11 @@ void OwnerRepository::Update(int64_t id, const std::string &name, bool enable, R
 {
     ExecuteForCount(DatabaseStatement("UPDATE owners SET name = ?, enable = ? WHERE id = ?", {name, enable, id}),
                     std::move(callback));
+}
+
+void OwnerRepository::SetCleanDays(int64_t id, int64_t days, RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("UPDATE owners SET clean_days = ? WHERE id = ?", {days, id}), std::move(callback));
 }
 
 void OwnerRepository::UpdateSites(int64_t id, const std::string &panelHost, const std::string &panelPath,

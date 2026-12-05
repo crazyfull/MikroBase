@@ -135,6 +135,7 @@ CREATE TABLE router_stats (
 static const char *ProfileEndedSchema = R"SQL(
 ALTER TABLE user_profiles ADD COLUMN ended_at BIGINT NOT NULL DEFAULT 0;
 UPDATE user_profiles SET ended_at = CASE WHEN expires_at > 0 THEN expires_at ELSE started_at END WHERE status = 'expired';
+ALTER TABLE owners ADD COLUMN clean_days BIGINT NOT NULL DEFAULT 0;
 )SQL";
 
 const std::vector<SchemaMigration> &SchemaMigrationList()
@@ -143,7 +144,7 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {1, "initial schema", InitialSchema},
         {2, "owner panel and portal addresses", OwnerSitesSchema},
         {3, "user contact data, total limit, user totals, router statistics", UserDataSchema},
-        {4, "expiry time of user profiles", ProfileEndedSchema},
+        {4, "expiry time of user profiles, automatic clean-up of old expired users", ProfileEndedSchema},
     };
     return migrations;
 }

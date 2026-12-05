@@ -74,11 +74,12 @@ std::vector<OnlineSession *> SessionTable::All()
     return list;
 }
 
-void SessionTable::AddKilled(OnlineSession session, const std::string &cause, int64_t until)
+void SessionTable::AddKilled(OnlineSession session, const std::string &cause, int64_t until, bool rowClosed)
 {
     Killed killed;
     killed.cause = cause;
     killed.until = until;
+    killed.rowClosed = rowClosed;
     const std::string key = session.Key();
     killed.session = std::move(session);
     m_killed[key] = std::move(killed);

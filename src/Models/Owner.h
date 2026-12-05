@@ -24,6 +24,9 @@ struct Owner
     std::string panelPath;
     std::string portalHost;
     std::string portalPath;
+
+    // Expired users (no active / unused profile) are deleted this many days after their last profile ended; 0 = never.
+    int64_t cleanDays = 0;
 };
 
 } // namespace mikrobase

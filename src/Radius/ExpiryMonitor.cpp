@@ -47,7 +47,8 @@ void ExpiryMonitor::Tick()
     }
 
     for (SessionTable::Killed &killed : m_context.table.PruneKilled(now))
-        m_terminator.CloseRow(killed.session, killed.cause);
+        if (!killed.rowClosed)
+            m_terminator.CloseRow(killed.session, killed.cause);
 
     // the counters of the routers are saved every 30 seconds
     if (now - m_lastFlush >= 30) {
@@ -59,6 +60,11 @@ void ExpiryMonitor::Tick()
     if (m_context.settings.sessionKeepSeconds > 0 && now - m_lastCleanup >= 3600) {
         m_lastCleanup = now;
         m_context.sessions.DeleteEndedBefore(now - m_context.settings.sessionKeepSeconds, [](RepositoryResult<int64_t> &&) {});
+    }
+    // automatic clean-up of long expired users (each owner chooses its number of days; 0 = off)
+    if (now - m_lastUserClean >= 3600) {
+        m_lastUserClean = now;
+        m_context.users.DeleteExpiredUsersAuto([](RepositoryResult<int64_t> &&) {});
     }
 }
 

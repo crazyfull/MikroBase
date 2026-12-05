@@ -2,6 +2,7 @@
 
 #include "ApiErrors.h"
 #include "ApiJson.h"
+#include "Core/BuildInfo.h"
 #include "InputReader.h"
 
 namespace mikrobase {
@@ -60,7 +61,9 @@ void OwnerAuthController::Login(const std::shared_ptr<ApiCall> &call)
         }
         call->SetSessionCookie(token, kCookieSeconds);
         JsonValue data = JsonValue::MakeObject();
-        data.Set("owner", ApiJson::FromOwner(*result.value));
+        JsonValue owner = ApiJson::FromOwner(*result.value);
+        owner.Set("version", BuildInfo::AppVersion());
+        data.Set("owner", std::move(owner));
         call->Ok(std::move(data));
     });
 }
@@ -85,7 +88,9 @@ void OwnerAuthController::Me(const std::shared_ptr<ApiCall> &call)
             return;
         }
         JsonValue data = JsonValue::MakeObject();
-        data.Set("owner", ApiJson::FromOwner(*result.value));
+        JsonValue owner = ApiJson::FromOwner(*result.value);
+        owner.Set("version", BuildInfo::AppVersion());
+        data.Set("owner", std::move(owner));
         call->Ok(std::move(data));
     });
 }

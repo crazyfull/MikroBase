@@ -86,6 +86,55 @@ void OwnerController::Register(ApiRouter &router)
     // the addresses of the panels: every owner changes its own, the main owner those of all
     router.Get("/api/me/sites", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) { GetSites(call, call->session->ownerId); });
     router.Put("/api/me/sites", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) { PutSites(call, call->session->ownerId); });
+    // clean-up of users whose profiles all expired long ago: the automatic number of days and a manual run
+    router.Get("/api/me/cleanup", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) {
+        m_context.owners.FindById(call->session->ownerId, [call](RepositoryResult<std::optional<Owner>> &&found) {
+            if (!found.ok || !found.value) {
+                call->Fail(404, "No such owner");
+                return;
+            }
+            JsonValue data = JsonValue::MakeObject();
+            data.Set("days", found.value->cleanDays);
+            call->Ok(std::move(data));
+        });
+    });
+    router.Put("/api/me/cleanup", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) {
+        InputReader in(call->body);
+        const int64_t days = in.RequiredInt("days", 0, 3650);
+        if (!in.Ok()) {
+            call->Fail(400, in.Error());
+            return;
+        }
+        m_context.owners.SetCleanDays(call->session->ownerId, days, [call](RepositoryResult<int64_t> &&result) {
+            if (!result.ok) {
+                ApiErrors::FromRepository(call, result.error);
+                return;
+            }
+            call->Ok();
+        });
+    });
+    router.Post("/api/me/cleanup/run", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) {
+        InputReader in(call->body);
+        const int64_t days = in.RequiredInt("days", 1, 3650);
+        const bool dryRun = in.OptionalBool("dryRun", false);
+        if (!in.Ok()) {
+            call->Fail(400, in.Error());
+            return;
+        }
+        auto done = [call, dryRun](RepositoryResult<int64_t> &&result) {
+            if (!result.ok) {
+                ApiErrors::FromRepository(call, result.error);
+                return;
+            }
+            JsonValue data = JsonValue::MakeObject();
+            data.Set(dryRun ? "count" : "deleted", result.value);
+            call->Ok(std::move(data));
+        };
+        if (dryRun)
+            m_context.users.CountExpiredUsers(call->session->ownerId, days, std::move(done));
+        else
+            m_context.users.DeleteExpiredUsers(call->session->ownerId, days, std::move(done));
+    });
     router.Get("/api/owners/:id/sites", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &call) {
         int64_t id = 0;
         if (!call->ParamInt("id", id)) {

@@ -35,6 +35,13 @@ public:
     // The user changes its own password. Value: rows changed.
     void ChangePassword(int64_t ownerId, int64_t id, const std::string &newPassword, RepositoryCallback<int64_t> callback);
     // Adds the seconds of a finished session to the all-time uptime of the user.
+    // Renewal starts the customer from zero: total download, upload and connected time.
+    void ResetTotals(int64_t userId, RepositoryCallback<int64_t> callback);
+    // Users whose profiles are all expired (none active / unused) and the last one ended `days` or more days ago.
+    void CountExpiredUsers(int64_t ownerId, int64_t days, RepositoryCallback<int64_t> callback);
+    void DeleteExpiredUsers(int64_t ownerId, int64_t days, RepositoryCallback<int64_t> callback);
+    // The same for every owner that turned automatic clean-up on (owners.clean_days > 0).
+    void DeleteExpiredUsersAuto(RepositoryCallback<int64_t> callback);
     void AddUptime(int64_t userId, int64_t seconds, RepositoryCallback<int64_t> callback);
     void Count(int64_t ownerId, RepositoryCallback<int64_t> callback);
 };

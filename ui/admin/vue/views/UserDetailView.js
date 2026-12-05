@@ -92,11 +92,11 @@ export default {
   <div class="row" v-if="user"><div class="grid-margin">
     <div class="card mb-3"><div class="card-body">
       <PageHeader :title="'User · ' + user.username">
-        <a class="btn btn-dark btn-sm" href="#/users"><i class="fa fa-arrow-left me-1"></i>Back</a>
-        <button class="btn btn-outline-secondary btn-sm" @click="editing = true"><i class="fa fa-edit me-1"></i>Edit</button>
-        <button class="btn btn-outline-warning btn-sm" @click="renewing = true"><i class="fa fa-refresh me-1"></i>Renewal</button>
-        <button class="btn btn-outline-warning btn-sm" @click="disconnect"><i class="fa fa-plug me-1"></i>Disconnect</button>
-        <button class="btn btn-outline-danger btn-sm" @click="remove"><i class="fa fa-trash me-1"></i>Delete</button>
+        <a class="btn btn-outline-dark btn-sm head-btn" href="#/users" title="Back"><i class="fa fa-fw fa-arrow-left"></i><span class="d-none d-md-inline">Back</span></a>
+        <button class="btn btn-outline-secondary btn-sm head-btn" title="Edit" @click="editing = true"><i class="fa fa-fw fa-pencil"></i><span class="d-none d-md-inline">Edit</span></button>
+        <button class="btn btn-outline-warning btn-sm head-btn" title="Renewal" @click="renewing = true"><i class="fa fa-fw fa-refresh"></i><span class="d-none d-md-inline">Renewal</span></button>
+        <button class="btn btn-outline-warning btn-sm head-btn" title="Disconnect" @click="disconnect"><i class="fa fa-fw fa-plug"></i><span class="d-none d-md-inline">Disconnect</span></button>
+        <button class="btn btn-outline-danger btn-sm head-btn" title="Delete" @click="remove"><i class="fa fa-fw fa-trash"></i><span class="d-none d-md-inline">Delete</span></button>
       </PageHeader>
       <div class="row">
         <div v-for="p in info" :key="p[0]" class="col-6 col-md-4 col-lg-3 mb-3">
@@ -108,13 +108,13 @@ export default {
     </div></div>
 
     <div class="card mb-3"><div class="card-body">
-      <PageHeader title="Profiles"><button class="btn btn-dark btn-sm" @click="adding = true">+ Add Profile</button></PageHeader>
+      <PageHeader title="Profiles"><button class="btn btn-dark btn-sm" @click="adding = true"><i class="fa fa-fw fa-plus"></i>Add Profile</button></PageHeader>
       <div class="table-responsive"><table class="table table-sm">
-        <thead><tr><th>Profile</th><th>State</th><th>Time left</th><th>Volume (left / limit)</th><th>Speed</th><th width="2%"></th></tr></thead>
+        <thead><tr><th>State</th><th>Profile</th><th>Time left</th><th>Volume (left / limit)</th><th>Speed</th><th width="2%"></th></tr></thead>
         <tbody>
           <tr v-for="p in user.profiles" :key="p.id">
-            <td>{{ p.name }}</td>
             <td><span class="badge" :class="'badge-' + tone(p.status)">{{ p.status }}</span></td>
+            <td>{{ p.name }}</td>
             <td>{{ remainingLabel(p) }}<small v-if="p.expiresAt && p.status === 'active'" class="d-block text-muted">{{ date(p.expiresAt) }}</small><small v-else-if="p.status === 'expired' && p.endedAt" class="d-block text-muted">expired {{ date(p.endedAt) }}</small></td>
             <td>{{ profileVolumeText(p) }}</td>
             <td><small>↑ {{ p.rateUpload || '∞' }} · ↓ {{ p.rateDownload || '∞' }}</small></td>

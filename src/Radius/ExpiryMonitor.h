@@ -32,6 +32,7 @@ private:
     ProfileSwitcher &m_switcher;
     int m_timer = -1;
     int64_t m_lastCleanup = 0;
+    int64_t m_lastUserClean = 0;
     int64_t m_lastFlush = 0;
     int64_t m_lastExpire = 0;
 };

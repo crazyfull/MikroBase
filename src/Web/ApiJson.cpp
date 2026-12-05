@@ -16,6 +16,7 @@ JsonValue ApiJson::FromOwner(const Owner &owner)
     json.Set("panelPath", owner.panelPath);
     json.Set("portalHost", owner.portalHost);
     json.Set("portalPath", owner.portalPath);
+    json.Set("cleanDays", owner.cleanDays);
     return json;
 }
 

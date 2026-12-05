@@ -124,19 +124,19 @@ export default {
   </div></div></div></div>
 
   <AppModal v-model="modalOpen" :title="editingId ? 'Edit profile' : 'Create a new profile'" size="lg" static-backdrop>
-    <form @submit.prevent="save">
+    <form @submit.prevent="save" class="compact-form">
       <div class="row">
-        <div class="col-md-6 form-group"><label>Name</label><input v-model="form.name" class="form-control" maxlength="64" /></div>
-        <div class="col-md-6 form-group"><label>Name for users</label><input v-model="form.nameForUsers" class="form-control" maxlength="64" placeholder="same as the name" /></div>
+        <div class="col-6 form-group"><label>Name</label><input v-model="form.name" class="form-control" maxlength="64" /></div>
+        <div class="col-6 form-group"><label>Name for users</label><input v-model="form.nameForUsers" class="form-control" maxlength="64" placeholder="same as the name" /></div>
       </div>
       <div class="row">
-        <div class="col-6 col-md-4 form-group"><label>Validity (0 = never expires)</label><input v-model.number="form.validity" type="number" min="0" class="form-control" /></div>
-        <div class="col-6 col-md-2 form-group"><label>Unit</label><select v-model="form.validityUnit" class="form-select"><option value="days">days</option><option value="hours">hours</option></select></div>
-        <div class="col-md-6 form-group"><label>Start counting at</label><select v-model="form.startWith" class="form-select"><option value="first-auth">first login</option><option value="assigned">the moment it is given</option></select></div>
+        <div class="col-6 col-md-3 form-group"><label>Validity <small class="text-muted">(0 = never)</small></label><input v-model.number="form.validity" type="number" min="0" class="form-control" /></div>
+        <div class="col-6 col-md-3 form-group"><label>Unit</label><select v-model="form.validityUnit" class="form-select"><option value="days">days</option><option value="hours">hours</option></select></div>
+        <div class="col-12 col-md-6 form-group"><label>Start counting at</label><select v-model="form.startWith" class="form-select"><option value="first-auth">first login</option><option value="assigned">the moment it is given</option></select></div>
       </div>
-      <h6 class="mt-2">Volume <small class="text-muted">(0 = unlimited)</small></h6>
+      <h6 class="mt-1 mb-2">Volume <small class="text-muted">(0 = unlimited)</small></h6>
       <div class="row">
-        <div v-for="item in [{ k: 'dl', label: 'Download' }, { k: 'ul', label: 'Upload' }, { k: 'total', label: 'Both (download + upload)' }]" :key="item.k" class="col-md-4 form-group">
+        <div v-for="item in [{ k: 'dl', label: 'Download' }, { k: 'ul', label: 'Upload' }, { k: 'total', label: 'Both' }]" :key="item.k" class="col-12 col-sm-4 form-group">
           <label>{{ item.label }}</label>
           <div class="input-group">
             <input v-model.number="form[item.k].value" type="number" min="0" step="any" class="form-control" />
@@ -144,10 +144,10 @@ export default {
           </div>
         </div>
       </div>
-      <h6 class="mt-2">Speed <small class="text-muted">(empty = unlimited, e.g. 512k or 5M)</small></h6>
+      <h6 class="mt-1 mb-2">Speed <small class="text-muted">(empty = unlimited, e.g. 512k or 5M)</small></h6>
       <div class="row">
-        <div class="col-md-6 form-group"><label>Upload speed</label><input v-model="form.rateUpload" class="form-control" placeholder="e.g. 1M" /></div>
-        <div class="col-md-6 form-group"><label>Download speed</label><input v-model="form.rateDownload" class="form-control" placeholder="e.g. 5M" /></div>
+        <div class="col-6 form-group"><label>Upload speed</label><input v-model="form.rateUpload" class="form-control" placeholder="e.g. 1M" /></div>
+        <div class="col-6 form-group"><label>Download speed</label><input v-model="form.rateDownload" class="form-control" placeholder="e.g. 5M" /></div>
       </div>
       <button type="submit" hidden></button>
     </form>

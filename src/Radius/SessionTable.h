@@ -23,6 +23,7 @@ public:
         OnlineSession session;
         std::string cause;
         int64_t until = 0;
+        bool rowClosed = false;     // the history row was closed at kill time (only late bytes are still charged)
     };
 
     // Adds the session (an old one with the same key is replaced). The reference stays valid until Remove().
@@ -36,7 +37,7 @@ public:
     std::vector<OnlineSession *> ByUser(int64_t userId);
     std::vector<OnlineSession *> All();
 
-    void AddKilled(OnlineSession session, const std::string &cause, int64_t until);
+    void AddKilled(OnlineSession session, const std::string &cause, int64_t until, bool rowClosed = false);
     Killed *FindKilled(int64_t routerId, const std::string &acctSessionId);
     bool RemoveKilled(int64_t routerId, const std::string &acctSessionId, Killed *removed = nullptr);
     // Takes out the killed entries whose time is over.

@@ -3,13 +3,14 @@ import PageHeader from '../components/ui/PageHeader.js'
 import DonutChart from '../components/ui/DonutChart.js'
 import { statsApi } from '../api/index.js'
 import { useNotify, errorMessage } from '../composables/useNotify.js'
-import { usePolling } from '../composables/usePolling.js'
+import { useAutoRefresh } from '../composables/useAutoRefresh.js'
+import RefreshButton from '../components/ui/RefreshButton.js'
 import { formatBytes } from '../utils/format.js'
 
 // Only classes that already exist in res/style.css are used here: badge-*, icon-box-*, text-*, progress, bg-*.
 export default {
   name: 'DashboardView',
-  components: { PageHeader, DonutChart },
+  components: { PageHeader, DonutChart, RefreshButton },
   setup() {
     const notify = useNotify()
     const stats = ref(null)
@@ -65,15 +66,15 @@ export default {
     const barWidth = (key, kind) => ((stats.value?.[key][kind] ?? 0) / maxTraffic.value) * 100
 
     onMounted(load)
-    usePolling(load, 60_000)
+    const { left, spinning, refresh } = useAutoRefresh(load, 60)
 
-    return { formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }
+    return { left, spinning, refresh, formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }
   },
   template: `
     <div class="card"><div class="card-body">
       <PageHeader title="Dashboard">
         <span class="text-muted small" v-if="updatedAt">Updated: {{ updatedAt }}</span>
-        <button class="btn btn-sm btn-outline-secondary" :disabled="loading" @click="load"><i class="fa fa-refresh me-1" :class="{ 'fa-spin': loading }"></i>Refresh</button>
+        <RefreshButton :spinning="spinning" :left="left" @click="refresh" />
       </PageHeader>
 
       <div v-if="error && !stats" class="alert alert-danger">{{ error }}</div>
