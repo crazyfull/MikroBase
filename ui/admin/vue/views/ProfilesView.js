@@ -123,7 +123,7 @@ export default {
     </div>
   </div></div></div></div>
 
-  <AppModal v-model="modalOpen" :title="editingId ? 'Edit profile' : 'Create a new profile'" size="lg" static-backdrop>
+  <AppModal v-model="modalOpen" :title="editingId ? 'Edit profile' : 'Create a new profile'" size="wide" static-backdrop>
     <form @submit.prevent="save" class="compact-form">
       <div class="row">
         <div class="col-6 form-group"><label>Name</label><input v-model="form.name" class="form-control" maxlength="64" /></div>
@@ -136,11 +136,11 @@ export default {
       </div>
       <h6 class="mt-1 mb-2">Volume <small class="text-muted">(0 = unlimited)</small></h6>
       <div class="row">
-        <div v-for="item in [{ k: 'dl', label: 'Download' }, { k: 'ul', label: 'Upload' }, { k: 'total', label: 'Both' }]" :key="item.k" class="col-12 col-sm-4 form-group">
+        <div v-for="item in [{ k: 'dl', label: 'Download' }, { k: 'ul', label: 'Upload' }, { k: 'total', label: 'Both' }]" :key="item.k" class="col-4 form-group">
           <label>{{ item.label }}</label>
           <div class="input-group">
             <input v-model.number="form[item.k].value" type="number" min="0" step="any" class="form-control" />
-            <select v-model="form[item.k].unit" class="form-select" style="max-width: 90px"><option value="MB">MB</option><option value="GB">GB</option></select>
+            <select v-model="form[item.k].unit" class="form-select" style="max-width: 76px; padding-left: .5rem"><option value="MB">MB</option><option value="GB">GB</option></select>
           </div>
         </div>
       </div>

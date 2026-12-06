@@ -15,7 +15,7 @@ export default {
   emits: ['update:modelValue', 'closed'],
   setup(props, { emit }) {
   let counted = false
-  const dialogClass = computed(() => ({ 'modal-sm': props.size === 'sm', 'modal-lg': props.size === 'lg' }))
+  const dialogClass = computed(() => ({ 'modal-sm': props.size === 'sm', 'modal-lg': props.size === 'lg', 'modal-wide': props.size === 'wide' }))
 
   function close() {
     emit('update:modelValue', false)

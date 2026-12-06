@@ -65,7 +65,6 @@ export default {
     const maxTraffic = computed(() => Math.max(1, ...GROUPS.flatMap((g) => [stats.value?.[g.key].download ?? 0, stats.value?.[g.key].upload ?? 0])))
     const barWidth = (key, kind) => ((stats.value?.[key][kind] ?? 0) / maxTraffic.value) * 100
 
-    onMounted(load)
     const { left, spinning, refresh } = useAutoRefresh(load, 60)
 
     return { left, spinning, refresh, formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }

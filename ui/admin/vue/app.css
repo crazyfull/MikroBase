@@ -76,3 +76,5 @@ tr.disabled > td a { color: #6c7293; }
 .page-header > div { flex-wrap: wrap; }
 .head-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-width: 34px; }
 .head-btn i { font-size: 14px; line-height: 1; }
+.modal-dialog.modal-wide { max-width: 620px; }
+@media (max-width: 575.98px) { .compact-form .input-group .form-control { min-width: 0; padding-left: .5rem; padding-right: .25rem; } }

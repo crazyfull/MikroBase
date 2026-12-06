@@ -27,6 +27,7 @@ export function useAutoRefresh(fn, seconds) {
     if (!document.hidden) refresh()
   }
   onMounted(() => {
+    refresh()
     timer = setInterval(() => {
       if (document.hidden || spinning.value) return
       if (--left.value <= 0) refresh()

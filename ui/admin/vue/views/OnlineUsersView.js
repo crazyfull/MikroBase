@@ -95,10 +95,10 @@ export default {
     }
   }
 
-  onMounted(async () => { await catalog.loadRouters().catch(() => {}); await load() })
+  onMounted(() => catalog.loadRouters().catch(() => {}))
   const { left, spinning, refresh } = useAutoRefresh(load, 20)
 
-    return { left, spinning, refresh, zombies, cleaning, removeZombies, useConfirm, useNotify, errorMessage, usePolling, useTableSort, formatBytes, formatDuration, ZOMBIE_AFTER, notify, confirm, sessions, now, loading, search, load, rows, filtered, sorted, toggle, icon, disconnect }
+    return { left, spinning, refresh, zombies, cleaning, removeZombies, useConfirm, useNotify, errorMessage, useTableSort, formatBytes, formatDuration, ZOMBIE_AFTER, notify, confirm, sessions, now, loading, search, load, rows, filtered, sorted, toggle, icon, disconnect }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
