@@ -1,4 +1,4 @@
-name: Build Tailwind CSS
+name: Build Tailwind CSS and test MikroBase
 
 on:
   push:
@@ -12,15 +12,32 @@ permissions:
   contents: write
 
 jobs:
-  tailwind:
+  build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Generate production CSS
         run: bash scripts/BuildTailwind.sh
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build perl bison python3 git
+      - name: Build static dependencies
+        run: |
+          scripts/BuildBoringSsl.sh
+          scripts/BuildPostgresClient.sh
+          scripts/BuildSqlite.sh
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMIKROBASE_STATIC=ON
+          cmake --build build -j"$(nproc)"
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
       - name: Commit generated CSS
         run: |
           git config user.name "github-actions[bot]"
