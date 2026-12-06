@@ -7,6 +7,7 @@
 
 #include "DisconnectService.h"
 #include "RadiusSettings.h"
+#include "Repositories/OwnerRepository.h"
 #include "Repositories/ProfileRepository.h"
 #include "Repositories/RouterRepository.h"
 #include "Repositories/SessionRepository.h"
@@ -40,6 +41,17 @@ struct RadiusContext
     SessionTable table;
     RouterStatsRegistry routerStats;
     DisconnectService disconnect;
+    OwnerRepository *owners = nullptr;                              // set by the application: traffic per member is saved there
+    OwnerRepository::TrafficDeltas pendingTraffic;                  // owner id -> (download, upload) not saved yet; reactor thread only
+
+    void AddTraffic(int64_t ownerId, int64_t download, int64_t upload)
+    {
+        if (download <= 0 && upload <= 0)
+            return;
+        auto &entry = pendingTraffic[ownerId];
+        entry.first += download > 0 ? download : 0;
+        entry.second += upload > 0 ? upload : 0;
+    }
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
     // Runs the function on the reactor thread, unless the service was stopped meanwhile. Thread safe.

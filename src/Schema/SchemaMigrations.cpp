@@ -138,6 +138,19 @@ UPDATE user_profiles SET ended_at = CASE WHEN expires_at > 0 THEN expires_at ELS
 ALTER TABLE owners ADD COLUMN clean_days BIGINT NOT NULL DEFAULT 0;
 )SQL";
 
+// Traffic per member and period (30 days): written in batches, kept when users are deleted.
+static const char *MemberTrafficSchema = R"SQL(
+CREATE TABLE IF NOT EXISTS member_traffic (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    period_start BIGINT NOT NULL,
+    period_end BIGINT NOT NULL,
+    download_bytes BIGINT NOT NULL DEFAULT 0,
+    upload_bytes BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_member_traffic_owner ON member_traffic(owner_id, period_start);
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
@@ -145,6 +158,7 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {2, "owner panel and portal addresses", OwnerSitesSchema},
         {3, "user contact data, total limit, user totals, router statistics", UserDataSchema},
         {4, "expiry time of user profiles, automatic clean-up of old expired users", ProfileEndedSchema},
+        {5, "traffic per member", MemberTrafficSchema},
     };
     return migrations;
 }

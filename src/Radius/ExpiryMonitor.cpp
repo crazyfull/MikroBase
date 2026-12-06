@@ -20,6 +20,23 @@ void ExpiryMonitor::Stop()
     }
 }
 
+void ExpiryMonitor::FlushTraffic()
+{
+    if (!m_context.owners)
+        return;
+    OwnerRepository::TrafficDeltas deltas;
+    deltas.swap(m_context.pendingTraffic);
+    // a single short transaction-free batch: one UPDATE per member that had traffic, plus the period bookkeeping
+    m_context.owners->FlushTraffic(deltas, [this, deltas](RepositoryResult<int64_t> &&result) {
+        if (result.ok)
+            return;
+        m_context.Post([this, deltas] {         // not saved: keep the bytes for the next round
+            for (const auto &entry : deltas)
+                m_context.AddTraffic(entry.first, entry.second.first, entry.second.second);
+        });
+    });
+}
+
 void ExpiryMonitor::FlushStats()
 {
     for (const RouterStats &stats : m_context.routerStats.TakeChanged())
@@ -54,6 +71,12 @@ void ExpiryMonitor::Tick()
     if (now - m_lastFlush >= 30) {
         m_lastFlush = now;
         FlushStats();
+    }
+
+    // the traffic of the members is saved every 10 minutes
+    if (now - m_lastTrafficFlush >= 600) {
+        m_lastTrafficFlush = now;
+        FlushTraffic();
     }
 
     // once an hour

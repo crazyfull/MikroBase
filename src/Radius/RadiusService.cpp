@@ -51,6 +51,7 @@ void RadiusService::Stop()
         return;
     m_started = false;
     m_monitor.FlushStats();
+    m_monitor.FlushTraffic();
     *m_context.alive = false;       // database callbacks that come later are dropped
     m_monitor.Stop();
     m_server.Stop();

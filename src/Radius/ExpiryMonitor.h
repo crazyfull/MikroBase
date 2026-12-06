@@ -23,7 +23,8 @@ public:
 
     void Start();
     void Stop();
-    void FlushStats();  // saves the changed router counters
+    void FlushStats();
+    void FlushTraffic();            // saves the traffic collected per member (every 10 minutes, and at stop)  // saves the changed router counters
     void Tick();        // one round; public so tests can run it without waiting
 
 private:
@@ -32,6 +33,7 @@ private:
     ProfileSwitcher &m_switcher;
     int m_timer = -1;
     int64_t m_lastCleanup = 0;
+    int64_t m_lastTrafficFlush = 0;
     int64_t m_lastUserClean = 0;
     int64_t m_lastFlush = 0;
     int64_t m_lastExpire = 0;

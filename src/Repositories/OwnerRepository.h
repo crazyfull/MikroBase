@@ -1,11 +1,13 @@
 #ifndef MIKROBASE_OWNERREPOSITORY_H
 #define MIKROBASE_OWNERREPOSITORY_H
 
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "Models/Owner.h"
+#include "Models/TrafficPeriod.h"
 #include "RepositoryBase.h"
 
 namespace mikrobase {
@@ -21,6 +23,15 @@ public:
     // Creates a normal (not main) owner. The callback value is its id.
     void Create(const std::string &username, const std::string &password, const std::string &name,
                 RepositoryCallback<int64_t> callback);
+
+    // ---- traffic per member (periods of 30 days; see TrafficPeriod)
+    // Adds the collected bytes (owner id -> download, upload) to the current period of each owner. Also starts the
+    // first period of an owner and the next one when the current period is over. Meant to be called every few minutes.
+    using TrafficDeltas = std::map<int64_t, std::pair<int64_t, int64_t>>;
+    void FlushTraffic(const TrafficDeltas &deltas, RepositoryCallback<int64_t> callback);
+    void ListTraffic(int64_t ownerId, RepositoryCallback<std::vector<TrafficPeriod>> callback);   // newest first
+    void ResetTraffic(int64_t ownerId, RepositoryCallback<int64_t> callback);                    // zero the current period, start it now
+    void DeleteTraffic(int64_t ownerId, int64_t periodId, RepositoryCallback<int64_t> callback); // never the current period
 
     void FindById(int64_t id, RepositoryCallback<std::optional<Owner>> callback);
     void FindByUsername(const std::string &username, RepositoryCallback<std::optional<Owner>> callback);

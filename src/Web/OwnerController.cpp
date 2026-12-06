@@ -86,6 +86,62 @@ void OwnerController::Register(ApiRouter &router)
     // the addresses of the panels: every owner changes its own, the main owner those of all
     router.Get("/api/me/sites", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) { GetSites(call, call->session->ownerId); });
     router.Put("/api/me/sites", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) { PutSites(call, call->session->ownerId); });
+    // Traffic per member and 30-day period. Everybody sees their own; only the main owner resets or deletes.
+    auto trafficList = [this](const std::shared_ptr<ApiCall> &call, int64_t ownerId) {
+        m_context.owners.ListTraffic(ownerId, [call](RepositoryResult<std::vector<TrafficPeriod>> &&list) {
+            if (!list.ok) {
+                ApiErrors::FromRepository(call, list.error);
+                return;
+            }
+            const int64_t now = static_cast<int64_t>(std::time(nullptr));
+            JsonValue rows = JsonValue::MakeArray();
+            for (const TrafficPeriod &period : list.value)
+                rows.Push(ApiJson::FromTraffic(period, now));
+            call->Ok(std::move(rows));
+        });
+    };
+    router.Get("/api/me/traffic", Access::Owner, [trafficList](const std::shared_ptr<ApiCall> &call) {
+        trafficList(call, call->session->ownerId);
+    });
+    router.Get("/api/owners/:id/traffic", Access::MainOwner, [trafficList](const std::shared_ptr<ApiCall> &call) {
+        int64_t id = 0;
+        if (!call->ParamInt("id", id)) {
+            call->Fail(400, "Bad id");
+            return;
+        }
+        trafficList(call, id);
+    });
+    router.Post("/api/owners/:id/traffic/reset", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &call) {
+        int64_t id = 0;
+        if (!call->ParamInt("id", id)) {
+            call->Fail(400, "Bad id");
+            return;
+        }
+        m_context.owners.ResetTraffic(id, [call](RepositoryResult<int64_t> &&result) {
+            if (!result.ok)
+                ApiErrors::FromRepository(call, result.error);
+            else if (result.value == 0)
+                call->Fail(404, "This member has no traffic period yet");
+            else
+                call->Ok();
+        });
+    });
+    router.Delete("/api/owners/:id/traffic/:rowId", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &call) {
+        int64_t id = 0, rowId = 0;
+        if (!call->ParamInt("id", id) || !call->ParamInt("rowId", rowId)) {
+            call->Fail(400, "Bad id");
+            return;
+        }
+        m_context.owners.DeleteTraffic(id, rowId, [call](RepositoryResult<int64_t> &&result) {
+            if (!result.ok)
+                ApiErrors::FromRepository(call, result.error);
+            else if (result.value == 0)
+                call->Fail(404, "No such old period (the current period cannot be deleted, reset it instead)");
+            else
+                call->Ok();
+        });
+    });
+
     // clean-up of users whose profiles all expired long ago: the automatic number of days and a manual run
     router.Get("/api/me/cleanup", Access::Owner, [this](const std::shared_ptr<ApiCall> &call) {
         m_context.owners.FindById(call->session->ownerId, [call](RepositoryResult<std::optional<Owner>> &&found) {

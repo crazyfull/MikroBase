@@ -8,6 +8,7 @@ const routes = {
   user: { path: '/users/:id', title: 'User', menu: 'users', load: () => import('./views/UserDetailView.js') },
   online: { path: '/online', title: 'Online users', load: () => import('./views/OnlineUsersView.js') },
   profiles: { path: '/profiles', title: 'Profiles', load: () => import('./views/ProfilesView.js') },
+  traffic: { path: '/traffic', title: 'Traffic', load: () => import('./views/TrafficView.js') },
   routers: { path: '/routers', title: 'Routers', load: () => import('./views/RoutersView.js') },
   owners: { path: '/owners', title: 'Members', mainOnly: true, load: () => import('./views/OwnersView.js') },
   settings: { path: '/settings', title: 'Settings', load: () => import('./views/SettingsView.js') },

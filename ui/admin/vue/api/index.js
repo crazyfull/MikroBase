@@ -64,6 +64,14 @@ export const ownersApi = {
   saveSites: (id, body) => http.put(`api/owners/${id}/sites`, body),
 }
 
+// ---------- traffic per member ----------
+export const trafficApi = {
+  mine: () => http.get('api/me/traffic'),
+  of: (ownerId) => http.get(`api/owners/${ownerId}/traffic`),
+  reset: (ownerId) => http.post(`api/owners/${ownerId}/traffic/reset`, {}),
+  remove: (ownerId, id) => http.del(`api/owners/${ownerId}/traffic/${id}`),
+}
+
 // ---------- settings ----------
 export const settingsApi = {
   mySites: () => http.get('api/me/sites'),

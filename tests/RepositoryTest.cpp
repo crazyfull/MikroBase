@@ -57,10 +57,11 @@ static void TestSchema(Database &db)
 {
     SchemaMigrator migrator(db);
     std::string error;
-    Check(migrator.Migrate(error), "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 4, "schema version is 4");
+    const bool migrated = migrator.Migrate(error);
+    Check(migrated, "migrate a new database: " + error);
+    Check(migrator.CurrentVersion(error) == 5, "schema version is 5");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 4, "schema version is still 4");
+    Check(migrator.CurrentVersion(error) == 5, "schema version is still 5");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -392,14 +393,76 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
         {aliId.value, aliId.value}));
     Check(deleteUser.ok && deleteUser.value == 1 && leftovers.At(0, "n").AsInt64() == 0, "deleting a user deletes its user profiles and sessions");
 
-    // --- cascade: deleting an owner removes everything it owns
+    // --- clean-up of users whose profiles all expired long ago
+    {
+        User old;
+        old.ownerId = ownerA;
+        old.username = "cleanme";
+        old.password = "x";
+        const int64_t oldId = Await<int64_t>([&](auto cb) { users.Create(old, cb); }).value;
+        User young = old;
+        young.username = "keepme";
+        const int64_t youngId = Await<int64_t>([&](auto cb) { users.Create(young, cb); }).value;
+        User busy = old;
+        busy.username = "busy";
+        const int64_t busyId = Await<int64_t>([&](auto cb) { users.Create(busy, cb); }).value;
+        auto oldUp = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, oldId, monthlyId.value, cb); });
+        auto youngUp = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, youngId, monthlyId.value, cb); });
+        auto busyUp1 = Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, busyId, monthlyId.value, cb); });
+        Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerA, busyId, monthlyId.value, cb); });
+        const int64_t nowSeconds = static_cast<int64_t>(std::time(nullptr));
+        for (int64_t upId : {oldUp.value, youngUp.value, busyUp1.value})
+            Await<int64_t>([&](auto cb) { userProfiles.SetStatus(upId, UserProfileStatus::Expired, cb); });
+        db.Execute(DatabaseStatement("UPDATE user_profiles SET ended_at = ? WHERE id IN (?, ?)", {nowSeconds - 40 * 86400, oldUp.value, busyUp1.value}));
+        auto count = Await<int64_t>([&](auto cb) { users.CountExpiredUsers(ownerA, 30, cb); });
+        Check(count.ok && count.value == 1, "clean-up counts only users whose profiles all expired 30+ days ago (not recent ones, not users with a waiting profile)");
+        db.Execute(DatabaseStatement("UPDATE owners SET clean_days = 30 WHERE id = ?", {ownerA}));
+        auto autoRemoved = Await<int64_t>([&](auto cb) { users.DeleteExpiredUsersAuto(cb); });
+        auto gone = Await<std::optional<User>>([&](auto cb) { users.FindByUsername(ownerA, "cleanme", cb); });
+        auto kept = Await<std::optional<User>>([&](auto cb) { users.FindByUsername(ownerA, "keepme", cb); });
+        Check(autoRemoved.ok && autoRemoved.value == 1 && gone.ok && !gone.value && kept.value,
+              "automatic clean-up deletes the old expired user and keeps the recent one");
+        db.Execute(DatabaseStatement("UPDATE owners SET clean_days = 0 WHERE id = ?", {ownerA}));
+        auto none = Await<int64_t>([&](auto cb) { users.DeleteExpiredUsersAuto(cb); });
+        Check(none.ok && none.value == 0, "clean_days = 0 turns the automatic clean-up off");
+        auto manual = Await<int64_t>([&](auto cb) { users.DeleteExpiredUsers(ownerA, 1, cb); });
+        Check(manual.ok && manual.value == 0, "a user with a waiting profile or a recent expiry is never deleted");
+    }
+
+    // --- traffic per member: periods of 30 days, kept when users are deleted
     OwnerRepository owners(db);
+    OwnerRepository::TrafficDeltas deltas;
+    deltas[ownerA] = {100, 50};
+    Check(Await<int64_t>([&](auto cb) { owners.FlushTraffic(deltas, cb); }).ok, "traffic flush");
+    deltas[ownerA] = {10, 5};
+    Await<int64_t>([&](auto cb) { owners.FlushTraffic(deltas, cb); });
+    auto periods = Await<std::vector<TrafficPeriod>>([&](auto cb) { owners.ListTraffic(ownerA, cb); });
+    Check(periods.ok && periods.value.size() == 1 && periods.value[0].downloadBytes == 110 && periods.value[0].uploadBytes == 55 &&
+              periods.value[0].periodEnd - periods.value[0].periodStart == 30 * 86400,
+          "traffic is added to the current 30-day period of the member");
+    DatabaseResult none = db.Execute(DatabaseStatement("SELECT COUNT(*) AS n FROM member_traffic WHERE owner_id = ?", {ownerB}));
+    Check(none.At(0, "n").AsInt64() == 1, "every member gets its first period (also without traffic)");
+    db.Execute(DatabaseStatement("UPDATE member_traffic SET period_start = ?, period_end = ? WHERE owner_id = ?",
+        {static_cast<int64_t>(std::time(nullptr)) - 30 * 86400 - 5, static_cast<int64_t>(std::time(nullptr)) - 5, ownerA}));
+    Await<int64_t>([&](auto cb) { owners.FlushTraffic(OwnerRepository::TrafficDeltas{{ownerA, {7, 3}}}, cb); });
+    periods = Await<std::vector<TrafficPeriod>>([&](auto cb) { owners.ListTraffic(ownerA, cb); });
+    Check(periods.ok && periods.value.size() == 2 && periods.value[0].downloadBytes == 7 && periods.value[1].downloadBytes == 110,
+          "after 30 days a new period starts from zero; the old one stays");
+    auto delCurrent = Await<int64_t>([&](auto cb) { owners.DeleteTraffic(ownerA, periods.value[0].id, cb); });
+    Check(delCurrent.ok && delCurrent.value == 0, "the current period cannot be deleted");
+    auto delOld = Await<int64_t>([&](auto cb) { owners.DeleteTraffic(ownerA, periods.value[1].id, cb); });
+    Check(delOld.ok && delOld.value == 1, "an old period can be deleted");
+    Await<int64_t>([&](auto cb) { owners.ResetTraffic(ownerA, cb); });
+    periods = Await<std::vector<TrafficPeriod>>([&](auto cb) { owners.ListTraffic(ownerA, cb); });
+    Check(periods.ok && periods.value.size() == 1 && periods.value[0].downloadBytes == 0 && periods.value[0].uploadBytes == 0, "reset zeroes the current period");
+
+    // --- cascade: deleting an owner removes everything it owns
     auto deleteOwner = Await<int64_t>([&](auto cb) { owners.Delete(ownerA, cb); });
     DatabaseResult rest = db.Execute(DatabaseStatement(
         "SELECT (SELECT COUNT(*) FROM users WHERE owner_id = ?) + (SELECT COUNT(*) FROM profiles WHERE owner_id = ?) + "
         "(SELECT COUNT(*) FROM routers WHERE owner_id = ?) AS n",
         {ownerA, ownerA, ownerA}));
-    Check(deleteOwner.ok && deleteOwner.value == 1 && rest.At(0, "n").AsInt64() == 0, "deleting an owner deletes its users, profiles and routers");
+    Check(deleteOwner.ok && deleteOwner.value == 1 && rest.At(0, "n").AsInt64() == 0, "deleting an owner deletes its users, profiles and routers: " + deleteOwner.error);
 }
 
 static void RunAll(Database &db)
@@ -413,6 +476,7 @@ static void RunAll(Database &db)
 
 int main()
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);     // a crash must not swallow the results printed so far
     g_label = "hash";
     TestPasswordHasher();
 
@@ -448,10 +512,10 @@ int main()
         Check(opened, "open database: " + error);
         if (opened) {
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
             RunAll(db);
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
         }
         db.Close();
     } else {

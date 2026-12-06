@@ -276,6 +276,7 @@ int Application::Main(int argc, char **argv)
     bool radiusOk = false;
     onReactor([&] {
         radius = std::make_unique<RadiusService>(&reactor, users, profiles, userProfiles, sessions, routers, radiusSettings);
+        radius->SetOwnerRepository(&owners);
         radiusOk = radius->Start(error);
     });
 

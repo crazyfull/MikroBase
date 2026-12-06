@@ -46,6 +46,18 @@ void ApiJson::SetRates(JsonValue &json, const std::string &rateLimit)
     json.Set("rateDownload", download == "0" ? std::string() : download);
 }
 
+JsonValue ApiJson::FromTraffic(const TrafficPeriod &period, int64_t now)
+{
+    JsonValue json = JsonValue::MakeObject();
+    json.Set("id", period.id);
+    json.Set("start", period.periodStart);
+    json.Set("end", period.periodEnd);
+    json.Set("download", period.downloadBytes);
+    json.Set("upload", period.uploadBytes);
+    json.Set("current", period.periodStart <= now && now < period.periodEnd);
+    return json;
+}
+
 JsonValue ApiJson::FromUser(const User &user)
 {
     JsonValue json = JsonValue::MakeObject();

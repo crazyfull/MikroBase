@@ -199,6 +199,7 @@ void AccountingHandler::Charge(OnlineSession &session, int64_t downloadDelta, in
                                         [](RepositoryResult<int64_t> &&) {});
     if (session.userProfileId != 0 && (downloadDelta > 0 || uploadDelta > 0))
         m_context.userProfiles.AddUsage(session.userProfileId, downloadDelta, uploadDelta, [](RepositoryResult<int64_t> &&) {});
+    m_context.AddTraffic(session.ownerId, downloadDelta, uploadDelta);
 }
 
 void AccountingHandler::Stop(const Report &report)
@@ -224,6 +225,7 @@ void AccountingHandler::Stop(const Report &report)
         session.ApplyTotals(report.download, report.upload, downloadDelta, uploadDelta);
         if (session.userProfileId != 0 && (downloadDelta > 0 || uploadDelta > 0))
             m_context.userProfiles.AddUsage(session.userProfileId, downloadDelta, uploadDelta, [](RepositoryResult<int64_t> &&) {});
+        m_context.AddTraffic(session.ownerId, downloadDelta, uploadDelta);
     }
     if (!rowClosed)
         m_terminator.CloseRow(session, cause);

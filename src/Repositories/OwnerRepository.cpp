@@ -1,5 +1,8 @@
 #include "OwnerRepository.h"
 
+#include <functional>
+#include <memory>
+
 #include "Security/PasswordHasher.h"
 
 namespace mikrobase {
@@ -83,6 +86,88 @@ void OwnerRepository::Update(int64_t id, const std::string &name, bool enable, R
                     std::move(callback));
 }
 
+static const int64_t kTrafficPeriodSeconds = 30 * 86400;
+
+void OwnerRepository::FlushTraffic(const TrafficDeltas &deltas, RepositoryCallback<int64_t> callback)
+{
+    const int64_t now = Now();
+    const int64_t length = kTrafficPeriodSeconds;
+    auto statements = std::make_shared<std::vector<DatabaseStatement>>();
+    // 1. the next period, for owners whose current period is over (it starts where the old one ended, or now after a long gap)
+    statements->push_back(DatabaseStatement(
+        "INSERT INTO member_traffic (owner_id, period_start, period_end, download_bytes, upload_bytes) "
+        "SELECT t.owner_id, CASE WHEN CAST(? AS BIGINT) < t.period_end + CAST(? AS BIGINT) THEN t.period_end ELSE CAST(? AS BIGINT) END, "
+        "CASE WHEN CAST(? AS BIGINT) < t.period_end + CAST(? AS BIGINT) THEN t.period_end ELSE CAST(? AS BIGINT) END + CAST(? AS BIGINT), 0, 0 "
+        "FROM member_traffic t WHERE t.period_end <= ? AND t.period_start = "
+        "(SELECT MAX(x.period_start) FROM member_traffic x WHERE x.owner_id = t.owner_id)",
+        {now, length, now, now, length, now, length, now}));
+    // 2. the first period of owners that have none
+    statements->push_back(DatabaseStatement(
+        "INSERT INTO member_traffic (owner_id, period_start, period_end, download_bytes, upload_bytes) "
+        "SELECT o.id, CAST(? AS BIGINT), CAST(? AS BIGINT), 0, 0 FROM owners o WHERE NOT EXISTS (SELECT 1 FROM member_traffic t WHERE t.owner_id = o.id)",
+        {now, now + length}));
+    // 3. the collected bytes go to the newest period
+    for (const auto &entry : deltas) {
+        if (entry.second.first == 0 && entry.second.second == 0)
+            continue;
+        statements->push_back(DatabaseStatement(
+            "UPDATE member_traffic SET download_bytes = download_bytes + ?, upload_bytes = upload_bytes + ? "
+            "WHERE owner_id = ? AND period_start = (SELECT MAX(x.period_start) FROM member_traffic x WHERE x.owner_id = ?)",
+            {entry.second.first, entry.second.second, entry.first, entry.first}));
+    }
+    auto step = std::make_shared<std::function<void(size_t)>>();
+    *step = [this, statements, step, callback](size_t index) {
+        if (index >= statements->size()) {
+            callback(RepositoryResult<int64_t>::Success(static_cast<int64_t>(statements->size())));
+            *step = nullptr;                    // break the reference cycle
+            return;
+        }
+        Run((*statements)[index], [statements, step, callback, index](DatabaseResult &&result) {
+            if (!result.Ok()) {
+                callback(RepositoryResult<int64_t>::Failure(result.Error()));
+                return;
+            }
+            (*step)(index + 1);
+        });
+    };
+    (*step)(0);
+}
+
+void OwnerRepository::ListTraffic(int64_t ownerId, RepositoryCallback<std::vector<TrafficPeriod>> callback)
+{
+    QueryRows<TrafficPeriod>(DatabaseStatement("SELECT id, owner_id, period_start, period_end, download_bytes, upload_bytes "
+                                               "FROM member_traffic WHERE owner_id = ? ORDER BY period_start DESC, id DESC LIMIT 240",
+                                               {ownerId}),
+                             [](const DatabaseResult &result, size_t row) {
+                                 TrafficPeriod period;
+                                 period.id = result.At(row, "id").AsInt64();
+                                 period.ownerId = result.At(row, "owner_id").AsInt64();
+                                 period.periodStart = result.At(row, "period_start").AsInt64();
+                                 period.periodEnd = result.At(row, "period_end").AsInt64();
+                                 period.downloadBytes = result.At(row, "download_bytes").AsInt64();
+                                 period.uploadBytes = result.At(row, "upload_bytes").AsInt64();
+                                 return period;
+                             },
+                             std::move(callback));
+}
+
+void OwnerRepository::ResetTraffic(int64_t ownerId, RepositoryCallback<int64_t> callback)
+{
+    const int64_t now = Now();
+    ExecuteForCount(DatabaseStatement("UPDATE member_traffic SET download_bytes = 0, upload_bytes = 0, period_start = ?, period_end = ? "
+                                      "WHERE owner_id = ? AND period_start = (SELECT MAX(x.period_start) FROM member_traffic x WHERE x.owner_id = ?)",
+                                      {now, now + kTrafficPeriodSeconds, ownerId, ownerId}),
+                    std::move(callback));
+}
+
+void OwnerRepository::DeleteTraffic(int64_t ownerId, int64_t periodId, RepositoryCallback<int64_t> callback)
+{
+    ExecuteForCount(DatabaseStatement("DELETE FROM member_traffic WHERE id = ? AND owner_id = ? AND "
+                                      "period_start < (SELECT MAX(x.period_start) FROM member_traffic x WHERE x.owner_id = ?)",
+                                      {periodId, ownerId, ownerId}),
+                    std::move(callback));
+}
+
 void OwnerRepository::SetCleanDays(int64_t id, int64_t days, RepositoryCallback<int64_t> callback)
 {
     ExecuteForCount(DatabaseStatement("UPDATE owners SET clean_days = ? WHERE id = ?", {days, id}), std::move(callback));
@@ -110,7 +195,15 @@ void OwnerRepository::ChangePassword(int64_t id, const std::string &newPassword,
 
 void OwnerRepository::Delete(int64_t id, RepositoryCallback<int64_t> callback)
 {
-    ExecuteForCount(DatabaseStatement("DELETE FROM owners WHERE id = ? AND is_main = 0", {id}), std::move(callback));
+    // The users go first: their profile assignments restrict the deletion of the profiles, so the order must be explicit.
+    Run(DatabaseStatement("DELETE FROM users WHERE owner_id = ? AND owner_id IN (SELECT id FROM owners WHERE is_main = 0)", {id}),
+        [this, id, callback](DatabaseResult &&result) {
+            if (!result.Ok()) {
+                callback(RepositoryResult<int64_t>::Failure(result.Error()));
+                return;
+            }
+            ExecuteForCount(DatabaseStatement("DELETE FROM owners WHERE id = ? AND is_main = 0", {id}), callback);
+        });
 }
 
 } // namespace mikrobase
