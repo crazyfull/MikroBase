@@ -131,17 +131,10 @@
   .fw-bold { @apply font-bold; } .fw-semibold { @apply font-semibold; } .small { @apply text-xs; }
   .w-100 { @apply w-full; } .h-100 { @apply h-full; } .mw-100 { @apply max-w-full; }
   .position-relative { @apply relative; } .position-absolute { @apply absolute; } .position-fixed { @apply fixed; }
-  .overflow-hidden { @apply overflow-hidden; } .overflow-auto { @apply overflow-auto; }
-  .rounded { @apply rounded-lg; } .rounded-circle { @apply rounded-full; }
-  .shadow { @apply shadow-lg; } .cursor-pointer { @apply cursor-pointer; }
-  .gap-1 { @apply gap-1; } .gap-2 { @apply gap-2; } .gap-3 { @apply gap-3; }
-  .m-0 { @apply m-0; } .mt-1 { @apply mt-1; } .mt-2 { @apply mt-2; } .mt-3 { @apply mt-3; }
-  .mb-0 { @apply mb-0; } .mb-1 { @apply mb-1; } .mb-2 { @apply mb-2; } .mb-3 { @apply mb-3; } .mb-4 { @apply mb-4; }
+  .rounded-circle { @apply rounded-full; }
   .me-1 { @apply mr-1; } .me-2 { @apply mr-2; } .me-3 { @apply mr-3; } .ms-1 { @apply ml-1; } .ms-2 { @apply ml-2; }
-  .p-0 { @apply p-0; } .p-2 { @apply p-2; } .px-0 { @apply px-0; } .py-4 { @apply py-4; }
-  .pt-1 { @apply pt-1; } .pt-2 { @apply pt-2; } .ps-0 { @apply pl-0; } .pe-0 { @apply pr-0; }
-  .text-nowrap { @apply whitespace-nowrap; } .text-truncate { @apply truncate; }
-  .border-0 { @apply border-0; } .border { @apply border; }
+  .ps-0 { @apply pl-0; } .pe-0 { @apply pr-0; }
+  .text-truncate { @apply truncate; }
   .fixed-top { @apply fixed top-0 right-0 left-0; }
   .visually-hidden { @apply sr-only; }
   .d-sm-block { @apply sm:block; } .d-sm-inline-block { @apply sm:inline-block; }
