@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 22
       - name: Generate production CSS
-        run: scripts/BuildTailwind.sh
+        run: bash scripts/BuildTailwind.sh
       - name: Commit generated CSS
         run: |
           git config user.name "github-actions[bot]"
