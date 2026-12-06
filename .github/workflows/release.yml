@@ -42,7 +42,7 @@ jobs:
           node-version: 22
 
       - name: Build Tailwind CSS
-        run: scripts/BuildTailwind.sh
+        run: bash scripts/BuildTailwind.sh
 
       - name: Cache static libraries (BoringSSL, libpq, SQLite)
         uses: actions/cache@v4
