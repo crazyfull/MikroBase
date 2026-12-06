@@ -107,7 +107,8 @@
   .modal-footer { justify-content: flex-end; border-top: 1px solid var(--color-mb-border); border-bottom: 0; }
   .modal-body { padding: 18px; }
   .dropdown-menu { position: absolute; top: 100%; left: 0; z-index: 1000; display: block; min-width: 190px; margin: 2px 0 0; padding: 7px; list-style: none; color: #e5e7eb; background: #1b2230; border: 1px solid #354052; border-radius: 9px; box-shadow: 0 12px 35px #0007; }
-  .navbar-dropdown { min-width: 190px; padding: 7px; color: #e5e7eb; background: #1b2230; border: 1px solid #354052; border-radius: 9px; box-shadow: 0 12px 35px #0007; right: 0; left: auto; }
+  .dropdown { position: relative; }
+  .navbar-dropdown { top: 100%; right: 0; left: auto; min-width: 190px; padding: 7px; color: #e5e7eb; background: #1b2230; border: 1px solid #354052; border-radius: 9px; box-shadow: 0 12px 35px #0007; }
   .dropdown-menu li { list-style: none; }
   .dropdown-item { display: flex; align-items: center; width: 100%; padding: 9px 10px; color: #cbd5e1; border-radius: 6px; cursor: pointer; }
   .dropdown-item:hover { color: #fff; background: #30394b; }
