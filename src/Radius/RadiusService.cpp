@@ -84,6 +84,11 @@ void RadiusService::KillOwnerAsync(int64_t ownerId, const std::string &cause)
     m_context.Post([this, ownerId, cause] { m_terminator.KillOwner(ownerId, cause); });
 }
 
+void RadiusService::ProfileRemovedAsync(int64_t userId, int64_t userProfileId)
+{
+    m_context.Post([this, userId, userProfileId] { m_switcher.Removed(userId, userProfileId, "Admin-Reset"); });
+}
+
 void RadiusService::KillSessionAsync(int64_t routerId, const std::string &acctSessionId, const std::string &cause,
                                      int64_t sessionDbId)
 {

@@ -65,6 +65,7 @@ struct WebContext
     }
     void RoutersChanged() { if (radius) radius->RoutersChanged(); }
     void KillOwner(int64_t ownerId, const std::string &cause) { if (radius) radius->KillOwnerAsync(ownerId, cause); }
+    void ProfileRemoved(int64_t userId, int64_t userProfileId) { if (radius) radius->ProfileRemovedAsync(userId, userProfileId); }
     void KillUser(int64_t userId, const std::string &cause) { if (radius) radius->KillUserAsync(userId, cause); }
 };
 

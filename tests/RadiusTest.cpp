@@ -434,6 +434,39 @@ static void TestService()
     });
     Check(started && WaitUntil([&] { return online() == 1; }), "the active session is restored from the database");
 
+    // ---- removing the active profile of an online user
+    User dave = alice;
+    dave.username = "dave";
+    const int64_t daveId = Await<int64_t>([&](auto cb) { users.Create(dave, cb); }).value;
+    Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerId, daveId, profileId, cb); });
+    Await<int64_t>([&](auto cb) { userProfiles.Assign(ownerId, daveId, profileId, cb); });
+    r = Access(h, "dave", "pw1");
+    Check(r.ok && r.type == ACCESS_ACCEPT, "dave (two profiles) can log in");
+    r = Acct(h, 1, "dave", "d1", 0, 0);
+    Check(WaitUntil([&] { return online() == 2; }), "dave is online");
+    auto daveProfiles = [&] { return Await<std::vector<UserProfile>>([&](auto cb) { userProfiles.ListByUser(daveId, cb); }).value; };
+    int64_t activeId = 0;
+    for (const UserProfile &up : daveProfiles())
+        if (up.status == UserProfileStatus::Active)
+            activeId = up.id;
+    Check(activeId != 0, "dave has an active profile");
+    const size_t disconnects = h.DisconnectCount();
+    Await<int64_t>([&](auto cb) { userProfiles.Delete(activeId, cb); });
+    h.Run([&] { service->ProfileRemovedAsync(daveId, activeId); });
+    Check(WaitUntil([&] {
+              for (const UserProfile &up : daveProfiles())
+                  if (up.status == UserProfileStatus::Active)
+                      return true;
+              return false;
+          }),
+          "the next profile of dave became active");
+    Check(online() == 2 && h.DisconnectCount() == disconnects, "his session goes on with the next profile (no disconnect)");
+    activeId = daveProfiles().front().id;
+    Await<int64_t>([&](auto cb) { userProfiles.Delete(activeId, cb); });
+    h.Run([&] { service->ProfileRemovedAsync(daveId, activeId); });
+    Check(WaitUntil([&] { return h.DisconnectCount() == disconnects + 1; }) && h.Disconnect(disconnects) == "dave/d1",
+          "removing his last profile disconnects him");
+
     // ---- the router with address 0.0.0.0 serves every sender
     Router any = router;
     any.id = Await<std::optional<Router>>([&](auto cb) { routers.ListByOwner(ownerId, [cb](RepositoryResult<std::vector<Router>> &&l) {

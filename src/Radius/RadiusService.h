@@ -39,6 +39,7 @@ public:
 
     // Thread safe versions for the web API: the work is done on the reactor thread.
     void KillUserAsync(int64_t userId, const std::string &cause);
+    void ProfileRemovedAsync(int64_t userId, int64_t userProfileId);
     void KillOwnerAsync(int64_t ownerId, const std::string &cause);
     // sessionDbId: when the session is not online in memory (a zombie row), its history row is closed by this id.
     void KillSessionAsync(int64_t routerId, const std::string &acctSessionId, const std::string &cause, int64_t sessionDbId = 0);

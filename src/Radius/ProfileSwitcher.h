@@ -17,8 +17,11 @@ public:
     ProfileSwitcher(RadiusContext &context, SessionTerminator &terminator) : m_context(context), m_terminator(terminator) {}
 
     void Finished(OnlineSession &session, const std::string &cause);
+    // The (active) profile was deleted from outside: online sessions that used it move to the next profile or end.
+    void Removed(int64_t userId, int64_t removedId, const std::string &cause);
 
 private:
+    void Continue(int64_t userId, int64_t finishedId, const std::string &cause);
     RadiusContext &m_context;
     SessionTerminator &m_terminator;
 };

@@ -193,23 +193,31 @@ void UserController::Register(ApiRouter &router)
                 call->Fail(404, "No such user");
                 return;
             }
-            m_context.userProfiles.ListByUser(id, [this, call, upId](RepositoryResult<std::vector<UserProfile>> &&list) {
+            m_context.userProfiles.ListByUser(id, [this, call, id, upId](RepositoryResult<std::vector<UserProfile>> &&list) {
                 if (!list.ok) {
                     ApiErrors::FromRepository(call, list.error);
                     return;
                 }
                 bool belongs = false;
-                for (const UserProfile &up : list.value)
+                bool wasActive = false;
+                for (const UserProfile &up : list.value) {
                     belongs = belongs || up.id == upId;
+                    if (up.id == upId && up.status == UserProfileStatus::Active)
+                        wasActive = true;
+                }
                 if (!belongs) {
                     call->Fail(404, "The user does not have this profile");
                     return;
                 }
-                m_context.userProfiles.Delete(upId, [call](RepositoryResult<int64_t> &&result) {
-                    if (!result.ok)
+                m_context.userProfiles.Delete(upId, [this, call, id, upId, wasActive](RepositoryResult<int64_t> &&result) {
+                    if (!result.ok) {
                         ApiErrors::FromRepository(call, result.error);
-                    else
-                        call->Ok();
+                        return;
+                    }
+                    // a user that is online must not go on with a profile that no longer exists
+                    if (wasActive)
+                        m_context.ProfileRemoved(id, upId);
+                    call->Ok();
                 });
             });
         });
