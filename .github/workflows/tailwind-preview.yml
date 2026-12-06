@@ -1,0 +1,34 @@
+name: Build Tailwind CSS
+
+on:
+  push:
+    branches:
+      - ui/tailwindcss-preview
+    paths-ignore:
+      - "ui/admin/res/tailwind.css"
+      - "ui/user/res/tailwind.css"
+
+permissions:
+  contents: write
+
+jobs:
+  tailwind:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate production CSS
+        run: scripts/BuildTailwind.sh
+      - name: Commit generated CSS
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ui/admin/res/tailwind.css ui/user/res/tailwind.css
+          if git diff --cached --quiet; then
+            echo "Tailwind CSS is already up to date."
+            exit 0
+          fi
+          git commit -m "Build generated Tailwind CSS"
+          git push
