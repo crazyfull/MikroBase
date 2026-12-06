@@ -59,11 +59,10 @@ export default {
     return { rows, members, memberId, loaded, canManage, date, memberName, formatBytes, pick, reset, remove, left, spinning, refresh, auth }
   },
   template: `
-  <div>
+  <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
     <PageHeader title="Traffic">
       <RefreshButton :spinning="spinning" :left="left" @click="refresh" />
     </PageHeader>
-    <div class="card"><div class="card-body">
       <p class="card-description">Download and upload of all users, in periods of 30 days. It is saved every 10 minutes and is kept when users are deleted.</p>
       <div v-if="canManage" class="form-group col-md-4 px-0">
         <label>Member</label>
@@ -91,6 +90,5 @@ export default {
           </tbody>
         </table>
       </div>
-    </div></div>
-  </div>`,
+  </div></div></div>`,
 }
