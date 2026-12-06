@@ -146,7 +146,7 @@ The admin panel and user portal use a locally generated Tailwind CSS v4 bundle. 
 
 ```bash
 # Node.js 22+ and npm are required for frontend stylesheet generation
-scripts/BuildTailwind.sh
+bash scripts/BuildTailwind.sh
 ```
 
 The script generates both `ui/admin/res/tailwind.css` and `ui/user/res/tailwind.css`. Run it after changing Vue templates or `ui/tailwind.css`. The release workflow generates these files before packaging the executable and UI.
