@@ -2,6 +2,8 @@ name: Build static binary and release
 
 # Manual: Actions -> "Build static binary and release" -> Run workflow.
 on:
+  pull_request:
+    branches: [master]
   workflow_dispatch:
     inputs:
       version:
@@ -36,6 +38,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends g++ cmake ninja-build perl bison python3 git
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build Tailwind CSS
+        run: bash scripts/BuildTailwind.sh
 
       - name: Cache static libraries (BoringSSL, libpq, SQLite)
         uses: actions/cache@v4
