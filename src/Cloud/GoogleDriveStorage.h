@@ -18,7 +18,33 @@ struct GoogleDriveSettings
     // Changeable for tests (a local fake server) and proxies.
     std::string apiBase = "https://www.googleapis.com";
     std::string tokenUrl = "https://oauth2.googleapis.com/token";
+    std::string deviceUrl = "https://oauth2.googleapis.com/device/code";
     std::string rootFolder = "Mikrobase";   // the fixed top folder
+};
+
+// "Connect to Google" without copying a token by hand: the OAuth device flow (client type "TVs and Limited Input devices",
+// scope drive.file). The person opens a Google page, types a short code and agrees; then the poll returns a refresh token.
+struct GoogleDeviceAuth
+{
+    std::string deviceCode;
+    std::string userCode;
+    std::string verificationUrl;
+    int intervalSeconds = 5;
+    int expiresInSeconds = 1800;
+};
+
+struct GoogleDevicePoll
+{
+    enum Status { Pending, Done, Denied, Expired, Failed } status = Pending;
+    std::string refreshToken;
+    std::string error;
+};
+
+class GoogleAuth
+{
+public:
+    static bool Start(const GoogleDriveSettings &settings, GoogleDeviceAuth &auth, std::string &error);
+    static GoogleDevicePoll Poll(const GoogleDriveSettings &settings, const std::string &deviceCode);
 };
 
 // Google Drive v3 through the HTTPS client of RizWEB. OAuth 2 with a refresh token; scope drive.file is enough

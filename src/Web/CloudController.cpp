@@ -207,6 +207,45 @@ void CloudController::Register(ApiRouter &router)
         });
     });
 
+    // "Connect to Google": start -> the person opens the link and types the code -> poll until it is done
+    router.Post("/api/cloud/auth/start", Access::MainOwner, [this, guard](const std::shared_ptr<ApiCall> &call) {
+        if (!guard(call))
+            return;
+        Background(call, [this, call] {
+            GoogleDeviceAuth auth;
+            std::string error;
+            if (!m_context.cloud->AuthStart(auth, error)) {
+                call->Fail(502, error);
+                return;
+            }
+            JsonValue data = JsonValue::MakeObject();
+            data.Set("deviceCode", auth.deviceCode);
+            data.Set("userCode", auth.userCode);
+            data.Set("verificationUrl", auth.verificationUrl);
+            data.Set("interval", auth.intervalSeconds);
+            data.Set("expiresIn", auth.expiresInSeconds);
+            call->Ok(std::move(data));
+        });
+    });
+
+    router.Post("/api/cloud/auth/poll", Access::MainOwner, [this, guard](const std::shared_ptr<ApiCall> &call) {
+        if (!guard(call))
+            return;
+        const std::string deviceCode = call->body.IsObject() ? call->body.Get("deviceCode").AsString() : std::string();
+        if (deviceCode.empty() || deviceCode.size() > 512) {
+            call->Fail(400, "deviceCode is required");
+            return;
+        }
+        Background(call, [this, call, deviceCode] {
+            GoogleDevicePoll poll = m_context.cloud->AuthPoll(deviceCode);
+            JsonValue data = JsonValue::MakeObject();
+            static const char *names[] = {"pending", "done", "denied", "expired", "failed"};
+            data.Set("status", names[poll.status]);
+            data.Set("message", poll.error);
+            call->Ok(std::move(data));
+        });
+    });
+
     router.Get("/api/cloud/quota", Access::MainOwner, [this, guard](const std::shared_ptr<ApiCall> &call) {
         if (!guard(call))
             return;

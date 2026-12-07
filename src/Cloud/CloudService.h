@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "CloudStorage.h"
+#include "GoogleDriveStorage.h"
 #include "Database/Database.h"
 #include "Web/SystemControl.h"
 
@@ -103,6 +104,10 @@ public:
     bool List(std::vector<CloudFile> &files, std::string &error);
     bool Delete(const std::string &fileId, std::string &error);
 
+    // ---- "Connect to Google": the device flow; on success the refresh token is saved in the settings.
+    bool AuthStart(GoogleDeviceAuth &auth, std::string &error);
+    GoogleDevicePoll AuthPoll(const std::string &deviceCode);
+
     // Newest first. ownerId 0 = everybody (main owner), otherwise only the entries of that owner.
     bool History(int64_t ownerId, int limit, std::vector<CloudLogEntry> &rows, std::string &error);
 
@@ -116,6 +121,7 @@ private:
     void WriteLog(const CloudJob &job, bool success, const std::string &message, int64_t seconds, int64_t size);
     void Stage(CloudJob &job, const char *stage);
     bool Push(CloudJob job, int64_t &jobId, std::string &error, int &status);
+    static GoogleDriveSettings DriveSettings(const CloudSettings &settings);
     CloudStorage *Storage(const CloudSettings &settings, std::string &error);   // m_driveMutex must be held
     std::string OwnerName(int64_t ownerId);
     int64_t LastBackupAt(const std::string &scope, int64_t actorId);

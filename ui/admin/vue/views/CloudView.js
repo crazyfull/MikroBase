@@ -104,6 +104,35 @@ export default {
       if (await run('settings', () => cloudApi.saveSettings(body), 'Settings saved.')) { await loadSettings(); await load() }
     }
 
+    // ---- "Connect to Google": Google shows a page where a short code is typed; the refresh token comes by itself
+    const connectInfo = ref(null)
+    let pollTimer = null
+    function stopConnect() { clearTimeout(pollTimer); pollTimer = null; connectInfo.value = null }
+    async function pollConnect(deviceCode, seconds, until) {
+      if (!connectInfo.value || connectInfo.value.deviceCode !== deviceCode) return
+      if (Date.now() > until) { stopConnect(); return notify.error('The code expired. Try again.') }
+      try {
+        const r = await cloudApi.authPoll(deviceCode)
+        if (r.status === 'done') { stopConnect(); notify.success('Connected to Google Drive.'); await loadSettings(); await load(); return }
+        if (r.status === 'denied') { stopConnect(); return notify.error('Access was not allowed on the Google page.') }
+        if (r.status === 'expired') { stopConnect(); return notify.error('The code expired. Try again.') }
+        if (r.status === 'failed') { stopConnect(); return notify.error(r.message || 'Google refused.') }
+      } catch (e) { /* a network hiccup: try again */ }
+      pollTimer = setTimeout(() => pollConnect(deviceCode, seconds, until), seconds * 1000)
+    }
+    async function connect() {
+      if (!form.clientId.trim() || (!form.clientSecret && !form.clientSecretSet)) return notify.error('Enter the client id and the client secret first.')
+      const body = { clientId: form.clientId.trim() }
+      if (form.clientSecret) body.clientSecret = form.clientSecret.trim()
+      if (!(await run('connect', async () => {
+        await cloudApi.saveSettings(body)
+        const a = await cloudApi.authStart()
+        connectInfo.value = a
+        pollTimer = setTimeout(() => pollConnect(a.deviceCode, Math.max(3, a.interval || 5), Date.now() + (a.expiresIn || 1800) * 1000), Math.max(3, a.interval || 5) * 1000)
+        await loadSettings()
+      }))) return
+    }
+
     const { left, spinning, refresh } = useAutoRefresh(load, 30)
     // while requests are waiting or running the queue is looked at more often
     let fast = null
@@ -113,9 +142,9 @@ export default {
       if (active) fast = setInterval(async () => { await loadStatus(); if (!queueActive.value) { loadBackups(); loadHistory(); loadQuota() } }, 2500)
     })
     onMounted(loadSettings)
-    onBeforeUnmount(() => clearInterval(fast))
+    onBeforeUnmount(() => { clearInterval(fast); clearTimeout(pollTimer) })
 
-    return { auth, isMain, tab, tabs, status, backups, history, quota, loaded, listError, busy, queueActive, when, scopeText, actionText, usedPercent, formatBytes, backupNow, restore, removeBackup, form, saveSettings, left, spinning, refresh }
+    return { auth, isMain, tab, tabs, status, backups, history, quota, loaded, listError, busy, queueActive, when, scopeText, actionText, usedPercent, formatBytes, backupNow, restore, removeBackup, form, saveSettings, connect, connectInfo, stopConnect, left, spinning, refresh }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
@@ -196,12 +225,22 @@ export default {
 
       <form v-if="isMain" v-show="tab === 'settings'" class="forms-sample" @submit.prevent="saveSettings">
         <h4>Google Drive</h4>
-        <p class="card-description">Create an OAuth client (type "Desktop app") in the Google Cloud console, turn the Google Drive API on and get a refresh token for the scope <code>https://www.googleapis.com/auth/drive.file</code>. MikroBase then sees only the files it created itself.</p>
+        <p class="card-description">In the Google Cloud console turn the Google Drive API on and create an OAuth client of the type <b>"TVs and Limited Input devices"</b>. Enter its client id and secret and press <b>Connect to Google</b>: no token has to be copied by hand. MikroBase sees only the files it created itself. Set the publishing status of the OAuth consent screen to <b>In production</b>, otherwise Google ends the access after 7 days. If the access ends anyway, press Connect again.</p>
         <hr />
         <div class="col-lg-6 px-0">
           <div class="form-group"><label>Client ID</label><input v-model="form.clientId" class="form-control" autocomplete="off" /></div>
           <div class="form-group"><label>Client secret</label><input v-model="form.clientSecret" type="password" class="form-control" autocomplete="new-password" :placeholder="form.clientSecretSet ? 'saved — type to replace' : ''" /></div>
-          <div class="form-group"><label>Refresh token</label><input v-model="form.refreshToken" type="password" class="form-control" autocomplete="new-password" :placeholder="form.refreshTokenSet ? 'saved — type to replace' : ''" /></div>
+          <div class="form-group">
+            <BaseButton :loading="busy.connect" variant="success" @click="connect"><i class="fa fa-fw fa-google"></i> Connect to Google</BaseButton>
+            <span v-if="form.refreshTokenSet && !connectInfo" class="text-success small ms-2"><i class="fa fa-fw fa-check"></i> connected</span>
+          </div>
+          <div v-if="connectInfo" class="alert alert-info">
+            1. Open <a :href="connectInfo.verificationUrl" target="_blank" rel="noopener">{{ connectInfo.verificationUrl }}</a><br />
+            2. Type this code: <strong style="font-size: 1.3em; letter-spacing: 2px;">{{ connectInfo.userCode }}</strong> and allow the access.<br />
+            <span class="small"><i class="fa fa-fw fa-spinner fa-spin"></i> Waiting for Google... </span>
+            <a href="#" class="small ms-2" @click.prevent="stopConnect">cancel</a>
+          </div>
+          <div class="form-group"><label>Refresh token <span class="text-muted small">(set by Connect; can be typed by hand)</span></label><input v-model="form.refreshToken" type="password" class="form-control" autocomplete="new-password" :placeholder="form.refreshTokenSet ? 'saved — type to replace' : ''" /></div>
           <div class="form-group"><label>Folder</label>
             <div class="input-group"><span class="input-group-text">Mikrobase /</span><input v-model="form.folder" class="form-control" maxlength="64" /></div>
           </div>

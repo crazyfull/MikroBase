@@ -247,6 +247,53 @@ std::vector<CloudJob> CloudService::Queue()
     return std::vector<CloudJob>(m_queue.begin(), m_queue.end());
 }
 
+GoogleDriveSettings CloudService::DriveSettings(const CloudSettings &settings)
+{
+    GoogleDriveSettings drive;
+    drive.clientId = settings.clientId;
+    drive.clientSecret = settings.clientSecret;
+    drive.refreshToken = settings.refreshToken;
+    // for tests and for networks that reach Google through a gateway
+    if (const char *api = std::getenv("MIKROBASE_GOOGLE_API"); api && *api)
+        drive.apiBase = api;
+    if (const char *token = std::getenv("MIKROBASE_GOOGLE_TOKEN_URL"); token && *token)
+        drive.tokenUrl = token;
+    if (const char *device = std::getenv("MIKROBASE_GOOGLE_DEVICE_URL"); device && *device)
+        drive.deviceUrl = device;
+    return drive;
+}
+
+bool CloudService::AuthStart(GoogleDeviceAuth &auth, std::string &error)
+{
+    CloudSettings settings;
+    if (!LoadSettings(settings, error))
+        return false;
+    return GoogleAuth::Start(DriveSettings(settings), auth, error);
+}
+
+GoogleDevicePoll CloudService::AuthPoll(const std::string &deviceCode)
+{
+    CloudSettings settings;
+    GoogleDevicePoll poll;
+    if (!LoadSettings(settings, poll.error)) {
+        poll.status = GoogleDevicePoll::Failed;
+        return poll;
+    }
+    poll = GoogleAuth::Poll(DriveSettings(settings), deviceCode);
+    if (poll.status == GoogleDevicePoll::Done) {
+        DatabaseResult saved = m_database.ExecuteTransaction({
+            DatabaseStatement("DELETE FROM settings WHERE name = ?", {std::string(SettingKeys::CloudRefreshToken)}),
+            DatabaseStatement("INSERT INTO settings (name, value) VALUES (?, ?)", {std::string(SettingKeys::CloudRefreshToken), poll.refreshToken})});
+        if (!saved.Ok()) {
+            poll.status = GoogleDevicePoll::Failed;
+            poll.error = "cannot save the refresh token: " + saved.Error();
+        }
+        poll.refreshToken.clear();      // it never goes to the browser
+        m_storageStale = true;
+    }
+    return poll;
+}
+
 CloudStorage *CloudService::Storage(const CloudSettings &settings, std::string &error)
 {
     if (!settings.Configured()) {
@@ -257,16 +304,7 @@ CloudStorage *CloudService::Storage(const CloudSettings &settings, std::string &
         if (m_factory) {
             m_storage = m_factory(settings);
         } else {
-            GoogleDriveSettings drive;
-            drive.clientId = settings.clientId;
-            drive.clientSecret = settings.clientSecret;
-            drive.refreshToken = settings.refreshToken;
-            // for tests and for networks that reach Google through a gateway
-            if (const char *api = std::getenv("MIKROBASE_GOOGLE_API"); api && *api)
-                drive.apiBase = api;
-            if (const char *token = std::getenv("MIKROBASE_GOOGLE_TOKEN_URL"); token && *token)
-                drive.tokenUrl = token;
-            m_storage = std::make_unique<GoogleDriveStorage>(std::move(drive));
+            m_storage = std::make_unique<GoogleDriveStorage>(DriveSettings(settings));
         }
     }
     return m_storage.get();

@@ -94,6 +94,8 @@ export const cloudApi = {
   settings: () => http.get('api/cloud/settings'),
   saveSettings: (body) => http.put('api/cloud/settings', body),
   quota: () => http.get('api/cloud/quota'),
+  authStart: () => http.post('api/cloud/auth/start', {}),
+  authPoll: (deviceCode) => http.post('api/cloud/auth/poll', { deviceCode }),
   backups: () => http.get('api/cloud/backups'),
   backup: (body = {}) => http.post('api/cloud/backups', body),
   restore: (id, body = {}) => http.post(`api/cloud/backups/${encodeURIComponent(id)}/restore`, body),

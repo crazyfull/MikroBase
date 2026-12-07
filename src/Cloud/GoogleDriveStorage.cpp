@@ -101,6 +101,80 @@ CloudFile ToFile(const JsonValue &item)
 
 } // namespace
 
+namespace {
+const char *kScope = "https://www.googleapis.com/auth/drive.file";
+}
+
+bool GoogleAuth::Start(const GoogleDriveSettings &settings, GoogleDeviceAuth &auth, std::string &error)
+{
+    if (settings.clientId.empty() || settings.clientSecret.empty()) {
+        error = "Save the client id and the client secret first";
+        return false;
+    }
+    rizweb::HTTPFetcher http;
+    rizweb::HTTPFetchRequest request;
+    request.method = "POST";
+    request.url = settings.deviceUrl;
+    request.body = "client_id=" + UrlEncode(settings.clientId) + "&scope=" + UrlEncode(kScope);
+    request.timeoutSeconds = 30;
+    request.header("Content-Type", "application/x-www-form-urlencoded");
+    rizweb::HTTPFetchResponse response = http.fetch(request);
+    JsonValue json;
+    std::string why;
+    if (!response.ok() || !JsonParser::Parse(response.body, json, why)) {
+        error = response.ok() ? "unexpected answer of Google" : DriveError(response);
+        if (response.status == 401 || response.status == 400)
+            error += " (the OAuth client must be of the type \"TVs and Limited Input devices\")";
+        return false;
+    }
+    auth.deviceCode = json.Get("device_code").AsString();
+    auth.userCode = json.Get("user_code").AsString();
+    auth.verificationUrl = json.Get("verification_url").AsString();
+    auth.intervalSeconds = json.Get("interval").AsInt(5);
+    auth.expiresInSeconds = json.Get("expires_in").AsInt(1800);
+    if (auth.deviceCode.empty() || auth.userCode.empty()) {
+        error = "Google did not give a code";
+        return false;
+    }
+    return true;
+}
+
+GoogleDevicePoll GoogleAuth::Poll(const GoogleDriveSettings &settings, const std::string &deviceCode)
+{
+    GoogleDevicePoll poll;
+    rizweb::HTTPFetcher http;
+    rizweb::HTTPFetchRequest request;
+    request.method = "POST";
+    request.url = settings.tokenUrl;
+    request.body = "client_id=" + UrlEncode(settings.clientId) + "&client_secret=" + UrlEncode(settings.clientSecret) +
+                   "&device_code=" + UrlEncode(deviceCode) + "&grant_type=" + UrlEncode("urn:ietf:params:oauth:grant-type:device_code");
+    request.timeoutSeconds = 30;
+    request.header("Content-Type", "application/x-www-form-urlencoded");
+    rizweb::HTTPFetchResponse response = http.fetch(request);
+    JsonValue json;
+    std::string why;
+    if (response.status == 0 || !JsonParser::Parse(response.body, json, why)) {
+        poll.status = GoogleDevicePoll::Failed;
+        poll.error = response.error.empty() ? "unexpected answer of Google" : response.error;
+        return poll;
+    }
+    const std::string &code = json.Get("error").AsString();
+    if (code.empty() && !json.Get("refresh_token").AsString().empty()) {
+        poll.status = GoogleDevicePoll::Done;
+        poll.refreshToken = json.Get("refresh_token").AsString();
+    } else if (code == "authorization_pending" || code == "slow_down") {
+        poll.status = GoogleDevicePoll::Pending;
+    } else if (code == "access_denied") {
+        poll.status = GoogleDevicePoll::Denied;
+    } else if (code == "expired_token") {
+        poll.status = GoogleDevicePoll::Expired;
+    } else {
+        poll.status = GoogleDevicePoll::Failed;
+        poll.error = DriveError(response);
+    }
+    return poll;
+}
+
 GoogleDriveStorage::GoogleDriveStorage(GoogleDriveSettings settings)
     : m_settings(std::move(settings)), m_http(std::make_unique<rizweb::HTTPFetcher>())
 {
@@ -141,8 +215,11 @@ bool GoogleDriveStorage::EnsureToken(std::string &error)
     tokenRequest.header("Content-Type", "application/x-www-form-urlencoded");
     rizweb::HTTPFetchResponse response = Fetch(tokenRequest, "sign in to Google");
     JsonValue json;
-    if (!ParseBody(response, json, error))
+    if (!ParseBody(response, json, error)) {
+        if (response.body.find("invalid_grant") != std::string::npos)
+            error = "Google access expired or was revoked (" + error + "). Connect again in Cloud > Settings.";
         return false;
+    }
     m_accessToken = json.Get("access_token").AsString();
     if (m_accessToken.empty()) {
         error = "Google did not give an access token";
