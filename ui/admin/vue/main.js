@@ -20,6 +20,8 @@ const App = {
   await startRouter()
   createApp(App).mount('#app')
   hideLoadingScreen()
+  if (window.mikrobaseBootOk) window.mikrobaseBootOk()
 })().catch(function (error) {
   console.error('MikroBase failed to start:', error)
+  if (window.mikrobaseBootFailed) window.mikrobaseBootFailed(error)
 })

@@ -20,10 +20,15 @@ public:
     {
         std::string content;
         const char *mimeType = "application/octet-stream";
+        std::string etag;                   // from size and modification time: lets the browser ask "changed?" and get a short 304
     };
     // path is a URL path such as "/" or "/js/app.js". Never leaves the folder ("..", hidden files and symlinks
     // out of the folder are refused). "/" means index.html.
     bool Read(const std::string &urlPath, File &file) const;
+
+    // For index.html: <link rel="modulepreload"> lines for every script of the UI (relative URLs), so the browser asks for
+    // all of them at once instead of finding them one import after the other. Empty when there is no UI folder.
+    std::string ModulePreloads() const;
 
     static const char *MimeType(const std::string &path);
     // The folder of the executable, e.g. /opt/mikrobase

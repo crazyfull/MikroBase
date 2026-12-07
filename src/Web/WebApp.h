@@ -46,7 +46,7 @@ public:
 
 private:
     void Handle(rizweb::HTTPClient &client, rizweb::HTTPRequest &req, rizweb::HTTPResponse &res);
-    static void ServeFile(const UiFolder &folder, const std::string &path, rizweb::HTTPResponse &res);
+    static void ServeFile(const UiFolder &folder, const std::string &path, const rizweb::HTTPRequest &req, rizweb::HTTPResponse &res);
 
     Options m_options;
     const SiteTable &m_sites;

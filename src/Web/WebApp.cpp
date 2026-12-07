@@ -43,6 +43,8 @@ WebApp::WebApp(const Options &options, const SiteTable &sites, TokenStore &owner
     settings.directoryBrowsing = false;
     settings.maxBodyBytes = 64 * 1024;      // API bodies are small
     settings.workerThreads = 1;
+    // a CDN or proxy keeps its connections to us open and reuses them: closing idle ones after 20 s (the default) races with its next request
+    settings.keepAliveSeconds = 75;
     settings.maxRequestsPerSecondPerIp = 0;
     settings.contentSecurityPolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval'; img-src 'self' data:; font-src 'self' data:; frame-ancestors 'none'";
     settings.hstsSeconds = options.httpsPort != 0 ? 15552000 : 0;
@@ -57,16 +59,28 @@ WebApp::WebApp(const Options &options, const SiteTable &sites, TokenStore &owner
     m_web.del("/*", handler);
 }
 
-void WebApp::ServeFile(const UiFolder &folder, const std::string &path, rizweb::HTTPResponse &res)
+void WebApp::ServeFile(const UiFolder &folder, const std::string &path, const rizweb::HTTPRequest &req, rizweb::HTTPResponse &res)
 {
     UiFolder::File file;
     if (!folder.Read(path, file)) {
         res.notFound();
         return;
     }
-    res.setContentType(file.mimeType);
-    // the files are edited on disk: always ask again
+    // the files are edited on disk: always ask again, but "unchanged" is a short answer (the ETag) and not the whole file
     res.setHeaderField("Cache-Control", "no-cache");
+    res.setHeaderField("ETag", file.etag);
+    const std::string *known = req.headerField("If-None-Match");
+    if (known && *known == file.etag) {
+        res.flush(304);
+        return;
+    }
+    if (path == "/" || path == "/index.html") {
+        // the browser fetches all scripts in parallel: a slow or busy link (a CDN in front) is then not a chain of round trips
+        const size_t marker = file.content.find("<!-- preload -->");
+        if (marker != std::string::npos)
+            file.content.replace(marker, 16, folder.ModulePreloads());
+    }
+    res.setContentType(file.mimeType);
     if (!res.isHeadRequest())
         res.write(file.content.data(), file.content.size());
     res.flush(200);
@@ -110,7 +124,7 @@ void WebApp::Handle(rizweb::HTTPClient &client, rizweb::HTTPRequest &req, rizweb
         res.notFound();
         return;
     }
-    ServeFile(portal ? m_portalFolder : m_panelFolder, rest, res);
+    ServeFile(portal ? m_portalFolder : m_panelFolder, rest, req, res);
 }
 
 bool WebApp::Start(std::string &error)

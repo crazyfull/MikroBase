@@ -1,7 +1,11 @@
 #include "UiFolder.h"
 
+#include <algorithm>
 #include <climits>
+#include <dirent.h>
+#include <vector>
 #include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <sys/stat.h>
@@ -84,7 +88,50 @@ bool UiFolder::Read(const std::string &urlPath, File &file) const
     data << in.rdbuf();
     file.content = data.str();
     file.mimeType = MimeType(relative);
+    char tag[64];
+    std::snprintf(tag, sizeof(tag), "\"%llx-%llx\"", static_cast<unsigned long long>(info.st_size), static_cast<unsigned long long>(info.st_mtime));
+    file.etag = tag;
     return true;
+}
+
+namespace {
+void CollectScripts(const std::string &dir, const std::string &relative, std::vector<std::string> &out, int depth)
+{
+    DIR *handle = opendir(dir.c_str());
+    if (!handle)
+        return;
+    while (dirent *entry = readdir(handle)) {
+        const std::string name = entry->d_name;
+        if (name.empty() || name[0] == '.')
+            continue;
+        const std::string path = dir + "/" + name;
+        struct stat info;
+        if (stat(path.c_str(), &info) != 0)
+            continue;
+        if (S_ISDIR(info.st_mode)) {
+            if (depth < 4)
+                CollectScripts(path, relative + name + "/", out, depth + 1);
+        } else if (name.size() > 3 && name.compare(name.size() - 3, 3, ".js") == 0) {
+            out.push_back(relative + name);
+        }
+    }
+    closedir(handle);
+}
+} // namespace
+
+std::string UiFolder::ModulePreloads() const
+{
+    std::vector<std::string> scripts;
+    CollectScripts(m_root + "/vue", "vue/", scripts, 0);
+    const std::string vue = "res/vue.esm-browser.prod.js";
+    struct stat info;
+    if (stat((m_root + "/" + vue).c_str(), &info) == 0)
+        scripts.push_back(vue);
+    std::sort(scripts.begin(), scripts.end());
+    std::string html;
+    for (const std::string &script : scripts)
+        html += "<link rel=\"modulepreload\" href=\"" + script + "\">\n";
+    return html;
 }
 
 } // namespace mikrobase
