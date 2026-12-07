@@ -59,9 +59,9 @@ static void TestSchema(Database &db)
     std::string error;
     const bool migrated = migrator.Migrate(error);
     Check(migrated, "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 5, "schema version is 5");
+    Check(migrator.CurrentVersion(error) == 6, "schema version is 6");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 5, "schema version is still 5");
+    Check(migrator.CurrentVersion(error) == 6, "schema version is still 6");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -512,10 +512,10 @@ int main()
         Check(opened, "open database: " + error);
         if (opened) {
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
             RunAll(db);
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
         }
         db.Close();
     } else {

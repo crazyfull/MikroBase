@@ -151,6 +151,24 @@ CREATE TABLE IF NOT EXISTS member_traffic (
 CREATE INDEX IF NOT EXISTS idx_member_traffic_owner ON member_traffic(owner_id, period_start);
 )SQL";
 
+// History of the backups and restores to the cloud (not part of a backup itself).
+static const char *CloudLogSchema = R"SQL(
+CREATE TABLE IF NOT EXISTS cloud_log (
+    id {PK},
+    at BIGINT NOT NULL,
+    owner_id BIGINT NOT NULL DEFAULT 0,
+    owner_name TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    file_name TEXT NOT NULL DEFAULT '',
+    success INTEGER NOT NULL DEFAULT 0,
+    message TEXT NOT NULL DEFAULT '',
+    seconds INTEGER NOT NULL DEFAULT 0,
+    size_bytes BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_cloud_log_at ON cloud_log(at);
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
@@ -159,6 +177,7 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {3, "user contact data, total limit, user totals, router statistics", UserDataSchema},
         {4, "expiry time of user profiles, automatic clean-up of old expired users", ProfileEndedSchema},
         {5, "traffic per member", MemberTrafficSchema},
+        {6, "cloud backup history", CloudLogSchema},
     };
     return migrations;
 }

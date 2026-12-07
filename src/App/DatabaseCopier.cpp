@@ -2,39 +2,11 @@
 
 #include <vector>
 
+#include "DatabaseTables.h"
+
 namespace mikrobase {
 
 namespace {
-
-struct Table
-{
-    const char *name;
-    std::vector<std::string> columns;   // the first one is "id" (integer key) except for settings
-    bool hasId;
-};
-
-// parents before children
-const std::vector<Table> &Tables()
-{
-    static const std::vector<Table> tables = {
-        {"owners", {"id", "username", "password_hash", "name", "enable", "is_main", "default_password", "created_at",
-                    "panel_host", "panel_path", "portal_host", "portal_path", "clean_days"}, true},
-        {"member_traffic", {"id", "owner_id", "period_start", "period_end", "download_bytes", "upload_bytes"}, true},
-        {"profiles", {"id", "owner_id", "name", "name_for_users", "validity_seconds", "start_with", "download_limit",
-                      "upload_limit", "total_limit", "rate_limit"}, true},
-        {"users", {"id", "owner_id", "username", "password", "shared_users", "enable", "description", "phone", "email", "telegram",
-                  "total_download", "total_upload", "total_uptime", "created_at"}, true},
-        {"routers", {"id", "owner_id", "name", "address", "secret", "coa_port", "coa_secret", "enable"}, true},
-        {"user_profiles", {"id", "user_id", "profile_id", "status", "assigned_at", "started_at", "expires_at", "ended_at",
-                           "download_remaining", "upload_remaining", "total_remaining"}, true},
-        {"router_stats", {"router_id", "auth_requests", "auth_accepts", "auth_rejects", "acct_requests", "bad_requests", "reset_at"}, false},
-        {"sessions", {"id", "owner_id", "user_id", "router_id", "username", "acct_session_id", "framed_ip",
-                      "calling_station_id", "started_at", "last_update", "ended_at", "download_bytes", "upload_bytes",
-                      "terminate_cause", "active"}, true},
-        {"settings", {"name", "value"}, false},
-    };
-    return tables;
-}
 
 std::string Join(const std::vector<std::string> &items, const std::string &separator)
 {
@@ -50,7 +22,7 @@ constexpr int64_t kBatchRows = 500;
 
 bool DatabaseCopier::IsEmpty(Database &target, std::string &error)
 {
-    for (const Table &table : Tables()) {
+    for (const DatabaseTable &table : DatabaseTables()) {
         DatabaseResult result = target.Execute(DatabaseStatement(std::string("SELECT COUNT(*) AS n FROM ") + table.name));
         if (!result.Ok()) {
             error = std::string("cannot read ") + table.name + ": " + result.Error();
@@ -64,9 +36,12 @@ bool DatabaseCopier::IsEmpty(Database &target, std::string &error)
     return true;
 }
 
-bool DatabaseCopier::Copy(Database &source, Database &target, std::string &error)
+bool DatabaseCopier::Copy(Database &source, Database &target, std::string &error, int64_t ownerId, bool includeOwnerRow)
 {
-    for (const Table &table : Tables()) {
+    for (const DatabaseTable &table : DatabaseTables()) {
+        if (ownerId > 0 && (!table.ownerFilter || (!includeOwnerRow && std::string(table.name) == "owners")))
+            continue;                       // one owner only: just the rows that belong to it
+        const std::string where = ownerId > 0 ? std::string(" AND (") + table.ownerFilter + ")" : std::string();
         const std::string columns = Join(table.columns, ", ");
         std::string marks;
         for (size_t i = 0; i < table.columns.size(); ++i)
@@ -77,9 +52,12 @@ bool DatabaseCopier::Copy(Database &source, Database &target, std::string &error
         bool more = true;
         while (more) {
             DatabaseResult rows = table.hasId
-                ? source.Execute(DatabaseStatement("SELECT " + columns + " FROM " + table.name + " WHERE id > ? ORDER BY id LIMIT " +
-                                                   std::to_string(kBatchRows), {lastId}))
-                : source.Execute(DatabaseStatement("SELECT " + columns + " FROM " + table.name));
+                ? source.Execute(DatabaseStatement("SELECT " + columns + " FROM " + table.name + " WHERE id > ?" + where +
+                                                   " ORDER BY id LIMIT " + std::to_string(kBatchRows),
+                                                   ownerId > 0 ? std::vector<DatabaseValue>{lastId, ownerId} : std::vector<DatabaseValue>{lastId}))
+                : source.Execute(DatabaseStatement("SELECT " + columns + " FROM " + table.name +
+                                                   (ownerId > 0 ? std::string(" WHERE ") + table.ownerFilter : std::string()),
+                                                   ownerId > 0 ? std::vector<DatabaseValue>{ownerId} : std::vector<DatabaseValue>{}));
             if (!rows.Ok()) {
                 error = std::string("cannot read ") + table.name + ": " + rows.Error();
                 return false;
@@ -111,6 +89,31 @@ bool DatabaseCopier::Copy(Database &source, Database &target, std::string &error
                 error = std::string("cannot move the id sequence of ") + table.name + ": " + sequence.Error();
                 return false;
             }
+        }
+    }
+    return true;
+}
+
+bool DatabaseCopier::Clear(Database &target, std::string &error, int64_t ownerId)
+{
+    // children before parents; the settings of the cloud (credentials) are never touched
+    const auto &tables = DatabaseTables();
+    for (auto it = tables.rbegin(); it != tables.rend(); ++it) {
+        const DatabaseTable &table = *it;
+        if (ownerId > 0 && (!table.ownerFilter || std::string(table.name) == "owners"))
+            continue;
+        std::string sql = std::string("DELETE FROM ") + table.name;
+        std::vector<DatabaseValue> params;
+        if (ownerId > 0) {
+            sql += std::string(" WHERE ") + table.ownerFilter;
+            params.emplace_back(ownerId);
+        } else if (std::string(table.name) == "settings") {
+            sql += " WHERE name NOT LIKE 'cloud.%'";
+        }
+        DatabaseResult result = target.Execute(DatabaseStatement(sql, std::move(params)));
+        if (!result.Ok()) {
+            error = std::string("cannot clear ") + table.name + ": " + result.Error();
+            return false;
         }
     }
     return true;

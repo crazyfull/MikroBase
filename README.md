@@ -135,6 +135,17 @@ First start creates `mikrobase.db` (SQLite) and the owner `admin` / `admin`; the
 * Login attempts are throttled; cookies are HttpOnly + SameSite=Strict. The CSP allows `'unsafe-eval'` (Vue compiles templates in the
   browser) and inline style attributes, but no inline script and no foreign origin.
 
+## Cloud backups (`src/Cloud`)
+
+The **Cloud** page of the panel backs up to Google Drive, in the folder `Mikrobase/<X>` (the root `Mikrobase` is fixed, `X` is a setting).
+
+- **Backup file**: one SQLite file with the schema and the rows (`.mbk`), whatever database MikroBase runs on, so it can be restored into either. The `cloud.*` settings (Google secrets) are never put into it.
+- **Who**: the main owner backs up everything or one panel; a member backs up its own panel only. Every owner sees the list of backups (a member: its own and the full ones) and can restore **its own part** (panel addresses and name, users, profiles, routers, sessions, traffic) from any of them. Only the main owner restores everything (MikroBase restarts afterwards) and deletes backups.
+- **Safety**: before a restore the current data is saved to `<config folder>/cloud-work/safety-*.mbk` and put back if the restore fails. RADIUS is paused during a restore and the web API refuses changes.
+- **Queue**: backups and restores go into one in-memory queue and a single worker runs them one by one (the queue is lost on restart; the history is not). The least gap between two backups, the automatic backup every N hours, the number of backups kept per kind (ring: newest N of the full ones, newest N of each panel) and the number of history lines are settings of the main owner (`cloud.*`, Cloud > Settings).
+- **Google setup**: create an OAuth client (Desktop app), enable the Drive API, get a refresh token for the scope `https://www.googleapis.com/auth/drive.file` and enter client id, secret and refresh token in Cloud > Settings. `MIKROBASE_GOOGLE_API` / `MIKROBASE_GOOGLE_TOKEN_URL` can point to another endpoint (tests, gateways).
+- Tests: `CloudTest` (archive, queue, rules, ring, history; on PostgreSQL too with `MIKROBASE_TEST_PG`) uses a folder as fake Drive.
+
 ## Code conventions
 
 One class per file; files and classes in PascalCase, functions in CamelCase.

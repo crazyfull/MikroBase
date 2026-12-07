@@ -14,6 +14,7 @@
 #include <thread>
 #include <unistd.h>
 
+#include "Cloud/CloudService.h"
 #include "Core/BuildInfo.h"
 #include "Core/StartupConfig.h"
 #include "Database/Database.h"
@@ -284,6 +285,7 @@ int Application::Main(int argc, char **argv)
     std::unique_ptr<ProcessControl> control;
     std::unique_ptr<WebContext> context;
     std::unique_ptr<WebServices> web;
+    std::unique_ptr<CloudService> cloud;
     if (!radiusOk) {
         std::fprintf(stderr, "cannot start RADIUS: %s\n", error.c_str());
         exitCode = 1;
@@ -293,6 +295,16 @@ int Application::Main(int argc, char **argv)
                                                    [&] { radius->Stop(); },
                                                    [&](std::string &err) { return radius->Start(err); });
         context->system = control.get();
+        cloud = std::make_unique<CloudService>(database, control.get(), control->ConfigDirectory() + "/cloud-work");
+        cloud->SetOwnerRestoredHook([&context](int64_t ownerId) {
+            // the panel addresses and the routers of the restored owner may have changed; its online users are dropped
+            context->RefreshSites();
+            context->routers.Reload([&context, ownerId](RepositoryResult<int64_t> &&) {
+                context->RoutersChanged();
+                context->KillOwner(ownerId, "Data restored from a backup");
+            });
+        });
+        context->cloud = cloud.get();
         {
             const int64_t seconds = static_cast<int64_t>(IntSetting(values, SettingKeys::WebSessionMinutes, 10080)) * 60;
             context->ownerTokens.SetTtl(seconds);
@@ -332,13 +344,16 @@ int Application::Main(int argc, char **argv)
             if (admin.ok && admin.value && admin.value->defaultPassword)
                 std::printf("NOTE: the main owner still has the default login admin / admin. Please change the password in the panel.\n");
             std::fflush(stdout);
+            cloud->Start();
             while (!g_stop)
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
             std::printf("stopping...\n");
         }
     }
 
-    // stop in the opposite order: web (no new API calls), RADIUS, reactor, database
+    // stop in the opposite order: backups (a running one finishes first), web (no new API calls), RADIUS, reactor, database
+    if (cloud)
+        cloud->Stop();
     if (web)
         web->Stop();
     if (radius)
@@ -348,6 +363,7 @@ int Application::Main(int argc, char **argv)
     reactorThread.join();
     radius.reset();
     web.reset();
+    cloud.reset();
     context.reset();
     control.reset();
     database.Close();

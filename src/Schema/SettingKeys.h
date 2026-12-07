@@ -14,6 +14,17 @@ namespace SettingKeys {
     constexpr const char *MaxSessionsPerUser = "radius.max_sessions_per_user"; // newest sessions kept for each user (ring), default 100
     constexpr const char *WebSessionMinutes = "web.session_minutes"; // a panel / portal sign-in ends after this many idle minutes, default 10080 (7 days)
     constexpr const char *SessionKeepDays = "radius.session_keep_days"; // ended sessions older than this are deleted, 0 = keep, default 90
+
+    // Cloud backup (Google Drive). Main owner only; never copied into a backup file.
+    constexpr const char *CloudClientId = "cloud.client_id";
+    constexpr const char *CloudClientSecret = "cloud.client_secret";
+    constexpr const char *CloudRefreshToken = "cloud.refresh_token";
+    constexpr const char *CloudFolder = "cloud.folder";                   // X in Mikrobase/X, default "default"
+    constexpr const char *CloudAutoEnabled = "cloud.auto_enabled";        // 0 / 1
+    constexpr const char *CloudAutoHours = "cloud.auto_hours";            // a full backup every N hours, default 24
+    constexpr const char *CloudKeepBackups = "cloud.keep_backups";        // newest N backups kept per scope (ring), default 7
+    constexpr const char *CloudMinIntervalMinutes = "cloud.min_interval_minutes"; // least gap between two backups of one scope, default 10
+    constexpr const char *CloudHistoryKeep = "cloud.history_keep";        // last N backups / restores in the report, default 100
 }
 
 } // namespace mikrobase

@@ -87,3 +87,16 @@ export const settingsApi = {
   saveHttps: (body) => http.put('api/system/https', body),
   restart: () => http.post('api/system/restart'),
 }
+
+// ---------- cloud backups (Google Drive) ----------
+export const cloudApi = {
+  status: () => http.get('api/cloud/status'),
+  settings: () => http.get('api/cloud/settings'),
+  saveSettings: (body) => http.put('api/cloud/settings', body),
+  quota: () => http.get('api/cloud/quota'),
+  backups: () => http.get('api/cloud/backups'),
+  backup: (body = {}) => http.post('api/cloud/backups', body),
+  restore: (id, body = {}) => http.post(`api/cloud/backups/${encodeURIComponent(id)}/restore`, body),
+  remove: (id) => http.del(`api/cloud/backups/${encodeURIComponent(id)}`),
+  history: (limit = 100) => http.get(`api/cloud/history?limit=${limit}`),
+}

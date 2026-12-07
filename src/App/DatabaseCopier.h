@@ -17,7 +17,11 @@ public:
 
     // Copies the rows (in foreign key order, in transactions of a few hundred rows) and, for PostgreSQL,
     // moves the id sequences behind the copied ids.
-    static bool Copy(Database &source, Database &target, std::string &error);
+    // ownerId > 0: only the rows of that owner (see DatabaseTable::ownerFilter); its owners row only with includeOwnerRow.
+    static bool Copy(Database &source, Database &target, std::string &error, int64_t ownerId = 0, bool includeOwnerRow = false);
+
+    // Deletes the rows of every table (ownerId = 0, except the cloud settings) or of one owner (not its owners row).
+    static bool Clear(Database &target, std::string &error, int64_t ownerId = 0);
 };
 
 } // namespace mikrobase

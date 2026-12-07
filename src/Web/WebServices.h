@@ -3,6 +3,7 @@
 
 #include <string>
 
+#include "CloudController.h"
 #include "OwnerAuthController.h"
 #include "OwnerController.h"
 #include "PortalController.h"
@@ -45,6 +46,7 @@ private:
     StatsController m_stats;
     SettingsController m_settings;
     SystemController m_system;
+    CloudController m_cloud;
     PortalController m_portalController;
 };
 

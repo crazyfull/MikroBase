@@ -13,6 +13,7 @@ WebServices::WebServices(WebContext &context, const WebApp::Options &options)
       m_stats(context),
       m_settings(context),
       m_system(context),
+      m_cloud(context),
       m_portalController(context)
 {
     if (context.system) {
@@ -29,6 +30,7 @@ WebServices::WebServices(WebContext &context, const WebApp::Options &options)
     m_stats.Register(panel);
     m_settings.Register(panel);
     m_system.Register(panel);
+    m_cloud.Register(panel);
     m_portalController.Register(m_app.PortalRouter());
 }
 
