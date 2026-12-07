@@ -1,6 +1,8 @@
 #include "GoogleDriveStorage.h"
 
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <fstream>
 #include <sstream>
 
@@ -106,6 +108,22 @@ GoogleDriveStorage::GoogleDriveStorage(GoogleDriveSettings settings)
 
 GoogleDriveStorage::~GoogleDriveStorage() = default;
 
+rizweb::HTTPFetchResponse GoogleDriveStorage::Fetch(const rizweb::HTTPFetchRequest &request, const char *step)
+{
+    rizweb::HTTPFetchResponse response;
+    for (int attempt = 1; attempt <= 3; ++attempt) {
+        response = m_http->fetch(request);
+        const bool transient = (!response.error.empty() && !response.ok() && response.status < 400) ||
+                               response.status == 429 || response.status >= 500;
+        if (!transient || attempt == 3)
+            break;
+        std::this_thread::sleep_for(std::chrono::seconds(attempt));
+    }
+    if (!response.error.empty())
+        response.error = std::string(step) + ": " + response.error + (response.status ? " (HTTP " + std::to_string(response.status) + ")" : "");
+    return response;
+}
+
 bool GoogleDriveStorage::EnsureToken(std::string &error)
 {
     if (!m_accessToken.empty() && std::time(nullptr) < m_tokenUntil - 60)
@@ -116,7 +134,12 @@ bool GoogleDriveStorage::EnsureToken(std::string &error)
     }
     const std::string body = "client_id=" + UrlEncode(m_settings.clientId) + "&client_secret=" + UrlEncode(m_settings.clientSecret) +
                              "&refresh_token=" + UrlEncode(m_settings.refreshToken) + "&grant_type=refresh_token";
-    rizweb::HTTPFetchResponse response = m_http->post(m_settings.tokenUrl, body);
+    rizweb::HTTPFetchRequest tokenRequest;
+    tokenRequest.method = "POST";
+    tokenRequest.url = m_settings.tokenUrl;
+    tokenRequest.body = body;
+    tokenRequest.header("Content-Type", "application/x-www-form-urlencoded");
+    rizweb::HTTPFetchResponse response = Fetch(tokenRequest, "sign in to Google");
     JsonValue json;
     if (!ParseBody(response, json, error))
         return false;
@@ -139,7 +162,7 @@ bool GoogleDriveStorage::EnsureFolder(const std::string &name, const std::string
     find.url = m_settings.apiBase + "/drive/v3/files?q=" + UrlEncode(query) + "&fields=" + UrlEncode("files(id,name)") + "&pageSize=10";
     find.header("Authorization", "Bearer " + m_accessToken);
     JsonValue json;
-    if (!ParseBody(m_http->fetch(find), json, error))
+    if (!ParseBody(Fetch(find, "find folder"), json, error))
         return false;
     if (json.Get("files").Size() > 0) {
         id = json.Get("files").At(0).Get("id").AsString();
@@ -161,7 +184,7 @@ bool GoogleDriveStorage::EnsureFolder(const std::string &name, const std::string
     make.body = meta.Dump();
     make.header("Authorization", "Bearer " + m_accessToken).header("Content-Type", "application/json");
     JsonValue created;
-    if (!ParseBody(m_http->fetch(make), created, error))
+    if (!ParseBody(Fetch(make, "create folder"), created, error))
         return false;
     id = created.Get("id").AsString();
     return !id.empty();
@@ -188,7 +211,7 @@ bool GoogleDriveStorage::Quota(CloudQuota &quota, std::string &error)
     request.url = m_settings.apiBase + "/drive/v3/about?fields=storageQuota";
     request.header("Authorization", "Bearer " + m_accessToken);
     JsonValue json;
-    if (!ParseBody(m_http->fetch(request), json, error))
+    if (!ParseBody(Fetch(request, "read quota"), json, error))
         return false;
     const JsonValue &q = json.Get("storageQuota");
     quota.used = std::strtoll(q.Get("usage").AsString().c_str(), nullptr, 10);
@@ -213,7 +236,7 @@ bool GoogleDriveStorage::List(const std::string &folder, std::vector<CloudFile> 
                       "&orderBy=createdTime%20desc&pageSize=200" + (pageToken.empty() ? "" : "&pageToken=" + UrlEncode(pageToken));
         request.header("Authorization", "Bearer " + m_accessToken);
         JsonValue json;
-        if (!ParseBody(m_http->fetch(request), json, error))
+        if (!ParseBody(Fetch(request, "list backups"), json, error))
             return false;
         for (size_t i = 0; i < json.Get("files").Size(); ++i)
             files.push_back(ToFile(json.Get("files").At(i)));
@@ -247,37 +270,62 @@ bool GoogleDriveStorage::Upload(const std::string &folder, const std::string &lo
         props.Set(entry.first, entry.second);
     meta.Set("appProperties", std::move(props));
 
-    // 1. start a resumable upload, 2. send the bytes in one request
-    rizweb::HTTPFetchRequest start;
-    start.method = "POST";
-    start.url = m_settings.apiBase + "/upload/drive/v3/files?uploadType=resumable&fields=" + UrlEncode("id,name,size,createdTime,appProperties");
-    start.body = meta.Dump();
-    start.timeoutSeconds = 60;
-    start.header("Authorization", "Bearer " + m_accessToken)
-        .header("Content-Type", "application/json; charset=UTF-8")
-        .header("X-Upload-Content-Type", "application/octet-stream")
-        .header("X-Upload-Content-Length", std::to_string(data.size()));
-    rizweb::HTTPFetchResponse started = m_http->fetch(start);
-    if (!started.ok()) {
-        error = DriveError(started);
-        return false;
+    // 1. start a resumable upload, 2. send the bytes in one request. A broken connection starts over; before that the
+    // folder is looked at, because Google may have kept the file although the answer never arrived.
+    std::string lastError;
+    for (int attempt = 1; attempt <= 3; ++attempt) {
+        if (attempt > 1) {
+            std::this_thread::sleep_for(std::chrono::seconds(2 * attempt));
+            std::vector<CloudFile> existing;
+            std::string ignored;
+            if (List(folder, existing, ignored))
+                for (const CloudFile &file : existing)
+                    if (file.name == remoteName && file.size == static_cast<int64_t>(data.size())) {
+                        uploaded = file;
+                        return true;
+                    }
+            if (!EnsureToken(ignored))
+                break;
+        }
+        rizweb::HTTPFetchRequest start;
+        start.method = "POST";
+        start.url = m_settings.apiBase + "/upload/drive/v3/files?uploadType=resumable&fields=" + UrlEncode("id,name,size,createdTime,appProperties");
+        start.body = meta.Dump();
+        start.timeoutSeconds = 60;
+        start.header("Authorization", "Bearer " + m_accessToken)
+            .header("Content-Type", "application/json; charset=UTF-8")
+            .header("X-Upload-Content-Type", "application/octet-stream")
+            .header("X-Upload-Content-Length", std::to_string(data.size()));
+        rizweb::HTTPFetchResponse started = Fetch(start, "start upload");
+        const std::string *location = started.header("Location");
+        // only the Location header matters here, even if the (empty) body did not arrive completely
+        if (started.status != 200 || !location || location->empty()) {
+            lastError = started.ok() ? "Google did not give an upload address" : DriveError(started);
+            if (started.status >= 400 && started.status < 500)
+                break;
+            continue;
+        }
+        rizweb::HTTPFetchRequest put;
+        put.method = "PUT";
+        put.url = *location;
+        put.body = data;
+        put.timeoutSeconds = 600;
+        put.header("Content-Type", "application/octet-stream");
+        rizweb::HTTPFetchResponse sent = m_http->fetch(put);
+        JsonValue json;
+        std::string why;
+        if (sent.ok() && ParseBody(sent, json, why)) {
+            uploaded = ToFile(json);
+            if (!uploaded.id.empty())
+                return true;
+            why = "Google did not name the new file";
+        }
+        lastError = "upload: " + (sent.ok() ? why : DriveError(sent)) + (sent.status ? " (HTTP " + std::to_string(sent.status) + ")" : "");
+        if (sent.status >= 400 && sent.status < 500)
+            break;
     }
-    const std::string *location = started.header("Location");
-    if (!location || location->empty()) {
-        error = "Google did not give an upload address";
-        return false;
-    }
-    rizweb::HTTPFetchRequest put;
-    put.method = "PUT";
-    put.url = *location;
-    put.body = data;
-    put.timeoutSeconds = 600;
-    put.header("Content-Type", "application/octet-stream");
-    JsonValue json;
-    if (!ParseBody(m_http->fetch(put), json, error))
-        return false;
-    uploaded = ToFile(json);
-    return !uploaded.id.empty();
+    error = lastError.empty() ? "upload failed" : lastError;
+    return false;
 }
 
 bool GoogleDriveStorage::Download(const std::string &fileId, const std::string &localPath, std::string &error)
@@ -291,7 +339,7 @@ bool GoogleDriveStorage::Download(const std::string &fileId, const std::string &
     request.timeoutSeconds = 600;
     request.maxResponseBytes = 0;
     request.header("Authorization", "Bearer " + m_accessToken);
-    rizweb::HTTPFetchResponse response = m_http->fetch(request);
+    rizweb::HTTPFetchResponse response = Fetch(request, "download");
     if (!response.ok()) {
         std::remove(localPath.c_str());
         error = DriveError(response);
@@ -308,7 +356,7 @@ bool GoogleDriveStorage::Delete(const std::string &fileId, std::string &error)
     request.method = "DELETE";
     request.url = m_settings.apiBase + "/drive/v3/files/" + UrlEncode(fileId);
     request.header("Authorization", "Bearer " + m_accessToken);
-    rizweb::HTTPFetchResponse response = m_http->fetch(request);
+    rizweb::HTTPFetchResponse response = Fetch(request, "delete");
     if (!response.ok() && response.status != 404) {
         error = DriveError(response);
         return false;

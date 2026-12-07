@@ -6,7 +6,7 @@
 
 #include "CloudStorage.h"
 
-namespace rizweb { class HTTPFetcher; }
+namespace rizweb { class HTTPFetcher; struct HTTPFetchRequest; struct HTTPFetchResponse; }
 
 namespace mikrobase {
 
@@ -37,6 +37,8 @@ public:
     bool Delete(const std::string &fileId, std::string &error) override;
 
 private:
+    // One request, tried again a few times when the connection breaks or Google answers 429/5xx; errors name the step.
+    rizweb::HTTPFetchResponse Fetch(const rizweb::HTTPFetchRequest &request, const char *step);
     bool EnsureToken(std::string &error);
     bool EnsureFolder(const std::string &name, const std::string &parentId, bool create, std::string &id, std::string &error);
     bool FolderPath(const std::string &folder, bool create, std::string &folderId, std::string &error);
