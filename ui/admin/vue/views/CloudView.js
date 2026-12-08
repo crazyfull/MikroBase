@@ -209,28 +209,28 @@ export default {
 
     <AppTabs v-model="tab" :tabs="tabs">
       <div v-show="tab === 'backups'">
-        <div class="mb-3">
-          <BaseButton v-if="isMain" :loading="busy.backupfull" :disabled="!status.configured" class="me-2" @click="backupNow('full')"><i class="fa fa-fw fa-cloud-upload"></i> Back up everything</BaseButton>
+        <div class="mb-3 d-flex flex-wrap gap-2 align-items-center">
+          <BaseButton v-if="isMain" :loading="busy.backupfull" :disabled="!status.configured" @click="backupNow('full')"><i class="fa fa-fw fa-cloud-upload"></i> Back up everything</BaseButton>
           <BaseButton :variant="isMain ? 'outline-primary' : 'primary'" :loading="busy.backupowner" :disabled="!status.configured" @click="backupNow('owner')"><i class="fa fa-fw fa-cloud-upload"></i> Back up my panel</BaseButton>
-          <span v-if="status.minIntervalMinutes" class="text-muted small ms-2">At least {{ status.minIntervalMinutes }} minute(s) between two backups.</span>
+          <span v-if="status.minIntervalMinutes" class="text-muted small">At least {{ status.minIntervalMinutes }} minute(s) between two backups.</span>
         </div>
         <div v-if="listError" class="alert alert-danger">{{ listError }}</div>
         <div class="table-responsive">
           <table class="table table-hover">
-            <thead><tr><th>Date</th><th>Type</th><th>By</th><th>Size</th><th class="text-end">Actions</th></tr></thead>
+            <thead><tr><th>Date</th><th>Type</th><th class="d-none d-md-table-cell">By</th><th class="d-none d-sm-table-cell">Size</th><th class="text-end">Actions</th></tr></thead>
             <tbody>
               <tr v-if="!loaded"><td colspan="5" class="text-center text-muted">Loading...</td></tr>
               <tr v-else-if="!backups.length"><td colspan="5" class="text-center text-muted">No backups yet.</td></tr>
               <tr v-for="b in backups" :key="b.id">
                 <td>{{ when(b.createdAt) }}</td>
                 <td>{{ scopeText(b.scope) }}<template v-if="b.scope === 'owner' && b.ownerName"> ({{ b.ownerName }})</template></td>
-                <td>{{ b.createdBy || '—' }}</td>
-                <td>{{ formatBytes(b.size) }}</td>
-                <td class="text-end">
+                <td class="d-none d-md-table-cell">{{ b.createdBy || '—' }}</td>
+                <td class="d-none d-sm-table-cell">{{ formatBytes(b.size) }}</td>
+                <td class="text-end"><div class="d-inline-flex flex-nowrap gap-1">
                   <button class="btn btn-sm btn-outline-primary head-btn" :disabled="busy['r' + b.id]" :title="isMain && b.scope === 'full' ? 'Restore everything' : 'Restore my panel'" @click="restore(b, false)"><i class="fa fa-fw fa-undo"></i></button>
                   <button v-if="isMain && b.scope === 'full'" class="btn btn-sm btn-outline-secondary head-btn" title="Restore only my own panel from this backup" @click="restore(b, true)"><i class="fa fa-fw fa-user"></i></button>
                   <button v-if="isMain" class="btn btn-sm btn-outline-danger head-btn" title="Delete" :disabled="busy['d' + b.id]" @click="removeBackup(b)"><i class="fa fa-fw fa-trash"></i></button>
-                </td>
+                </div></td>
               </tr>
             </tbody>
           </table>

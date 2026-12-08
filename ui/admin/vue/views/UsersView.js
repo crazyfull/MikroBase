@@ -14,7 +14,7 @@ import { usePolling } from '../composables/usePolling.js'
 import { useTableSort } from '../composables/useTableSort.js'
 import { emptyUserForm, userFormPayload, validateUserForm } from '../composables/useUserForm.js'
 import { formatBytes } from '../utils/format.js'
-import { pickActiveProfile, profileVolumeText, remainingLabel, remainingSeconds, userFlags } from '../utils/userStatus.js'
+import { pickActiveProfile, sortProfiles, profileVolumeText, remainingLabel, remainingSeconds, userFlags } from '../utils/userStatus.js'
 import { useRouter } from '../router.js'
 
 const PAGE = 50
@@ -43,6 +43,7 @@ export default {
           key: u.id,
           user: u,
           profile,
+          profiles: sortProfiles(u.profiles),
           volume: profile ? profileVolumeText(profile) : '',
           flags: userFlags(u, profile),
           remaining: remainingLabel(profile),
@@ -54,7 +55,6 @@ export default {
       name: (r) => r.user.username,
       profile: (r) => (r.profile ? r.profile.name.toLowerCase() : ''),
       remaining: (r) => r.remainingSeconds,
-      download: (r) => r.user.totalDownload,
       shared: (r) => r.user.sharedUsers,
     })
 
@@ -199,7 +199,6 @@ export default {
               <th class="sortable" @click="toggle('name')">Users<i class="fa" :class="icon('name')"></i></th>
               <th class="sortable" @click="toggle('profile')">Profile<i class="fa" :class="icon('profile')"></i></th>
               <th class="sortable" @click="toggle('remaining')">Remaining time<i class="fa" :class="icon('remaining')"></i></th>
-              <th class="sortable" @click="toggle('download')">Total download<i class="fa" :class="icon('download')"></i></th>
               <th class="sortable" width="2%" @click="toggle('shared')">Shared<i class="fa" :class="icon('shared')"></i></th>
             </tr>
           </thead>
@@ -229,7 +228,7 @@ export default {
                     <label class="dropdown-toggle cursor-pointer" :class="{ online: r.flags.online, expired: r.flags.expired, 'fst-italic disabled': r.flags.disabled }" @click.prevent="open">{{ r.user.username }}</label>
                   </template>
                   <h6 class="p-2 mb-2 header text-center">Profiles</h6>
-                  <template v-for="(p, i) in r.user.profiles" :key="p.id">
+                  <template v-for="(p, i) in r.profiles" :key="p.id">
                     <div v-if="i" class="dropdown-divider"></div>
                     <li>
                       <div class="dropdown-item preview-item dropdown-item-list">
@@ -246,10 +245,9 @@ export default {
                 <span v-else class="text-muted">—</span>
               </td>
               <td class="duration">{{ r.remaining }}</td>
-              <td class="bandwidth">{{ formatBytes(r.user.totalDownload) }}</td>
               <td class="limituser">{{ r.user.sharedUsers }} User</td>
             </tr>
-            <tr v-if="loaded && !sorted.length"><td colspan="6" class="text-center text-muted py-4">No users.</td></tr>
+            <tr v-if="loaded && !sorted.length"><td colspan="5" class="text-center text-muted py-4">No users.</td></tr>
           </tbody>
         </table>
       </div>

@@ -78,3 +78,12 @@ tr.disabled > td a { color: #6c7293; }
 .head-btn i { font-size: 14px; line-height: 1; }
 .modal-dialog.modal-wide { max-width: 620px; }
 @media (max-width: 575.98px) { .compact-form .input-group .form-control { min-width: 0; padding-left: .5rem; padding-right: .25rem; } }
+
+/* ---- phones: tabs wrap with a gap, table actions stay in one row, buttons never overlap ---- */
+.nav-tabs { row-gap: .25rem; }
+.table td .btn + .btn { margin-left: 0; }
+@media (max-width: 575.98px) {
+  .nav-tabs .nav-link { padding: .4rem .6rem; }
+  .table-responsive td, .table-responsive th { white-space: nowrap; }
+  .table-responsive td, .table-responsive th { padding-left: .5rem; padding-right: .5rem; }
+}

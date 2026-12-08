@@ -9,7 +9,7 @@ import { useConfirm } from '../composables/useConfirm.js'
 import { useNotify, errorMessage } from '../composables/useNotify.js'
 import { usePolling } from '../composables/usePolling.js'
 import { formatBytes, formatDuration } from '../utils/format.js'
-import { profileVolumeText, remainingLabel } from '../utils/userStatus.js'
+import { profileVolumeText, remainingLabel, sortProfiles } from '../utils/userStatus.js'
 
 export default {
   name: 'UserDetailView',
@@ -86,7 +86,7 @@ export default {
     onMounted(async () => { await catalog.loadProfiles(true).catch(() => {}); await catalog.loadRouters().catch(() => {}); await load() })
     usePolling(load, 20_000)
 
-    return { catalog, user, sessions, editing, renewing, adding, busy, info, tone, date, duration, formatBytes, profileVolumeText, remainingLabel, load, removeProfile, addProfile, renew, disconnect, disconnectSession, remove }
+    return { catalog, user, sessions, editing, renewing, adding, busy, info, tone, date, duration, formatBytes, profileVolumeText, remainingLabel, sortProfiles, load, removeProfile, addProfile, renew, disconnect, disconnectSession, remove }
   },
   template: `
   <div class="row" v-if="user"><div class="grid-margin">
@@ -110,9 +110,9 @@ export default {
     <div class="card mb-3"><div class="card-body">
       <PageHeader title="Profiles"><button class="btn btn-dark btn-sm" @click="adding = true"><i class="fa fa-fw fa-plus"></i>Add Profile</button></PageHeader>
       <div class="table-responsive"><table class="table table-sm">
-        <thead><tr><th>State</th><th>Profile</th><th>Time left</th><th>Volume (left / limit)</th><th>Speed</th><th width="2%"></th></tr></thead>
+        <thead><tr><th>State</th><th>Profile</th><th>Time left</th><th>Volume (used / limit)</th><th>Speed</th><th width="2%"></th></tr></thead>
         <tbody>
-          <tr v-for="p in user.profiles" :key="p.id">
+          <tr v-for="p in sortProfiles(user.profiles)" :key="p.id">
             <td><span class="badge" :class="'badge-' + tone(p.status)">{{ p.status }}</span></td>
             <td>{{ p.name }}</td>
             <td>{{ remainingLabel(p) }}<small v-if="p.expiresAt && p.status === 'active'" class="d-block text-muted">{{ date(p.expiresAt) }}</small><small v-else-if="p.status === 'expired' && p.endedAt" class="d-block text-muted">expired {{ date(p.endedAt) }}</small></td>

@@ -10,6 +10,20 @@ export function pickActiveProfile(profiles = []) {
   )
 }
 
+/** The order of the profiles of one user: active first, then the waiting ones (in the order they will start), then the expired ones (newest first). */
+export function sortProfiles(profiles = []) {
+  const rank = { active: 0, waiting: 1 }
+  const list = profiles.map((p, i) => ({ p, i }))
+  list.sort((a, b) => {
+    const ra = rank[a.p.status] ?? 2
+    const rb = rank[b.p.status] ?? 2
+    if (ra !== rb) return ra - rb
+    if (ra === 2) return (b.p.endedAt || 0) - (a.p.endedAt || 0) || b.i - a.i
+    return a.i - b.i
+  })
+  return list.map((x) => x.p)
+}
+
 /** Flags used to colour the user name in the table. */
 export function userFlags(user, profile) {
   return {
@@ -24,8 +38,8 @@ export function remainingLabel(profile) {
   if (!profile) return '—'
   if (profile.status === 'waiting') return 'unused'
   if (!profile.expiresAt) return 'unlimited'
-  // an expired profile still shows the time that was left when it ended
-  if (profile.status === 'expired') return profile.remainingSeconds > 0 ? formatDuration(profile.remainingSeconds, { parts: 2 }) : '0'
+  // an expired profile counts below zero: the time since it ended, e.g. "-2 d 3 h"
+  if (profile.status === 'expired') return formatDuration(remainingSeconds(profile), { parts: 2 })
   return formatDuration(profile.remainingSeconds, { parts: 2 })
 }
 
@@ -33,13 +47,16 @@ export function remainingSeconds(profile) {
   if (!profile) return -Number.MAX_SAFE_INTEGER
   if (profile.status === 'waiting') return Number.MAX_SAFE_INTEGER - 1
   if (!profile.expiresAt) return Number.MAX_SAFE_INTEGER
-  if (profile.status === 'expired') return profile.remainingSeconds - 1e9
+  if (profile.status === 'expired') {
+    const ended = profile.expiresAt && profile.expiresAt <= Date.now() / 1000 ? profile.expiresAt : profile.endedAt
+    return ended ? Math.min(-1, Math.floor(ended - Date.now() / 1000)) : -1
+  }
   return profile.remainingSeconds
 }
 
-/** The volume of a profile in one short text, e.g. "20 GB/50 GB · ↓ 3 GB/10 GB". */
+/** The volume of a profile in one short text: the USED part of the limit, e.g. "30 GB/50 GB · ↓ 7 GB/10 GB". */
 export function profileVolumeText(p) {
-  const left = (remaining, limit) => (!limit ? null : `${formatBytes(Math.max(0, remaining))}/${formatBytes(limit)}`)
+  const left = (remaining, limit) => (!limit ? null : `${formatBytes(Math.min(limit, Math.max(0, limit - remaining)))}/${formatBytes(limit)}`)
   const parts = []
   const total = left(p.totalRemaining, p.totalLimit)
   if (total) parts.push(total)
