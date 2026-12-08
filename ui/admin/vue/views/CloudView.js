@@ -104,6 +104,39 @@ export default {
       if (await run('settings', () => cloudApi.saveSettings(body), 'Settings saved.')) { await loadSettings(); await load() }
     }
 
+    // ---- recovery key: the access data lives in the database, so it is not inside the backups; keep a copy outside
+    const kitText = ref('')
+    async function downloadKit() {
+      await run('kit', async () => {
+        const kit = await cloudApi.recovery()
+        const url = URL.createObjectURL(new Blob([JSON.stringify(kit, null, 2)], { type: 'application/json' }))
+        const a = document.createElement('a')
+        a.href = url
+        a.download = 'mikrobase-cloud-recovery.json'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 5000)
+      })
+    }
+    function pickKitFile(e) {
+      const file = e.target.files && e.target.files[0]
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = () => { kitText.value = String(reader.result || '') }
+      reader.readAsText(file)
+      e.target.value = ''
+    }
+    async function importKit() {
+      let kit
+      try { kit = JSON.parse(kitText.value) } catch (e) { return notify.error('This is not a recovery key.') }
+      if (await run('kit', () => cloudApi.importRecovery(kit), 'The recovery key is loaded. Your backups are listed now.')) {
+        kitText.value = ''
+        await loadSettings()
+        await load()
+      }
+    }
+
     // ---- "Connect to Google": Google shows a page where a short code is typed; the refresh token comes by itself
     const connectInfo = ref(null)
     let pollTimer = null
@@ -144,7 +177,7 @@ export default {
     onMounted(loadSettings)
     onBeforeUnmount(() => { clearInterval(fast); clearTimeout(pollTimer) })
 
-    return { auth, isMain, tab, tabs, status, backups, history, quota, loaded, listError, busy, queueActive, when, scopeText, actionText, usedPercent, formatBytes, backupNow, restore, removeBackup, form, saveSettings, connect, connectInfo, stopConnect, left, spinning, refresh }
+    return { kitText, downloadKit, pickKitFile, importKit, auth, isMain, tab, tabs, status, backups, history, quota, loaded, listError, busy, queueActive, when, scopeText, actionText, usedPercent, formatBytes, backupNow, restore, removeBackup, form, saveSettings, connect, connectInfo, stopConnect, left, spinning, refresh }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
@@ -256,6 +289,25 @@ export default {
         </div>
         <BaseButton type="submit" :loading="busy.settings">Save</BaseButton>
       </form>
+
+      <div v-if="isMain && tab === 'settings'" class="mt-5">
+        <hr />
+        <h5>Recovery key</h5>
+        <p class="card-description">The Google access data is stored in the database of this server, so it is <b>not</b> in the backups: if the server is lost, a new one cannot reach Google Drive without it.
+          Download the key now and keep it somewhere safe (it holds the client secret and the access token: treat it like a password). On a new server open this page and load the key: the backups appear and can be restored.</p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <BaseButton type="button" :loading="busy.kit" :disabled="!form.clientId || !form.clientSecretSet" @click="downloadKit">Download recovery key</BaseButton>
+        </div>
+        <div class="form-group col-lg-8 px-0">
+          <label>Load a recovery key (on a new server)</label>
+          <textarea v-model="kitText" rows="4" class="form-control" placeholder='{"mikrobase": "cloud-recovery", ...}'></textarea>
+          <div class="d-flex flex-wrap gap-2 mt-2 align-items-center">
+            <input type="file" accept=".json,application/json" @change="pickKitFile" />
+            <BaseButton type="button" :loading="busy.kit" :disabled="!kitText.trim()" @click="importKit">Load</BaseButton>
+          </div>
+          <small class="text-muted">If Google refuses the saved access token (it expired), press Connect to Google once more: the client id and secret stay.</small>
+        </div>
+      </div>
     </AppTabs>
   </div></div></div>`,
 }

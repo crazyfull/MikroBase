@@ -207,6 +207,65 @@ void CloudController::Register(ApiRouter &router)
         });
     });
 
+    // The recovery key: everything the Cloud page needs to reach the backups again on a NEW server. It lives in the
+    // database, so it cannot be fetched from a backup: the main owner keeps a copy somewhere safe (it holds the secrets).
+    router.Get("/api/cloud/recovery", Access::MainOwner, [this, guard](const std::shared_ptr<ApiCall> &call) {
+        if (!guard(call))
+            return;
+        Background(call, [this, call] {
+            CloudSettings s;
+            std::string error;
+            if (!m_context.cloud->LoadSettings(s, error) || s.clientId.empty() || s.clientSecret.empty()) {
+                call->Fail(409, "Google is not set up yet: there is nothing to keep");
+                return;
+            }
+            JsonValue data = JsonValue::MakeObject();
+            data.Set("mikrobase", "cloud-recovery");
+            data.Set("version", 1);
+            data.Set("clientId", s.clientId);
+            data.Set("clientSecret", s.clientSecret);
+            data.Set("refreshToken", s.refreshToken);
+            data.Set("folder", s.folder);
+            call->Ok(std::move(data));
+        });
+    });
+
+    router.Post("/api/cloud/recovery", Access::MainOwner, [this, guard](const std::shared_ptr<ApiCall> &call) {
+        if (!guard(call))
+            return;
+        const JsonValue &kit = call->body;
+        if (!kit.IsObject() || !kit.Has("mikrobase") || kit.Get("mikrobase").AsString() != "cloud-recovery" || !kit.Has("clientId") ||
+            !kit.Has("clientSecret")) {
+            call->Fail(400, "This is not a MikroBase recovery key");
+            return;
+        }
+        const std::string clientId = kit.Get("clientId").AsString(), secret = kit.Get("clientSecret").AsString();
+        const std::string token = kit.Has("refreshToken") ? kit.Get("refreshToken").AsString() : "";
+        const std::string folder = kit.Has("folder") ? kit.Get("folder").AsString() : "default";
+        if (clientId.empty() || secret.empty() || clientId.size() > 2048 || secret.size() > 2048 || token.size() > 2048 || !ValidFolder(folder)) {
+            call->Fail(400, "The recovery key is not valid");
+            return;
+        }
+        Background(call, [this, call, clientId, secret, token, folder] {
+            std::vector<DatabaseStatement> statements;
+            const std::pair<const char *, std::string> values[] = {{SettingKeys::CloudClientId, clientId},
+                                                                   {SettingKeys::CloudClientSecret, secret},
+                                                                   {SettingKeys::CloudRefreshToken, token},
+                                                                   {SettingKeys::CloudFolder, folder}};
+            for (const auto &v : values) {
+                statements.emplace_back("DELETE FROM settings WHERE name = ?", std::vector<DatabaseValue>{std::string(v.first)});
+                statements.emplace_back("INSERT INTO settings (name, value) VALUES (?, ?)", std::vector<DatabaseValue>{std::string(v.first), v.second});
+            }
+            DatabaseResult result = m_context.system->CurrentDatabase().ExecuteTransaction(std::move(statements));
+            if (!result.Ok()) {
+                call->Fail(500, "Cannot save the recovery key");
+                return;
+            }
+            m_context.cloud->SettingsChanged();
+            call->Ok(JsonValue::MakeObject());
+        });
+    });
+
     // "Connect to Google": start -> the person opens the link and types the code -> poll until it is done
     router.Post("/api/cloud/auth/start", Access::MainOwner, [this, guard](const std::shared_ptr<ApiCall> &call) {
         if (!guard(call))
