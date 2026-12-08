@@ -99,6 +99,17 @@ export default {
     const https = reactive({ enabled: false, port: 8443, forceHttps: false, mode: 'selfsigned', certPath: '', keyPath: '', certPem: '', keyPem: '', source: 'pem' })
     let webPortSaved = 0
     // one Save button for the whole tab: port, login lifetime and HTTPS
+    // a new self-signed certificate for the address the panel is opened with; it is stored when Save is pressed
+    async function generateCertificate() {
+      if (https.certPem && !(await confirm({ title: 'Generate certificate', message: 'The certificate and key in the fields are replaced by a new one.', confirmText: 'Generate', variant: 'warning' }))) return
+      await run('cert', async () => {
+        const c = await settingsApi.generateCertificate(location.hostname)
+        https.certPem = c.certPem
+        https.keyPem = c.keyPem
+        https.source = 'pem'
+      }, 'Generated. Press Save to use it; browsers will ask once to trust it and then remember.')
+    }
+
     async function saveWeb() {
       if (https.forceHttps && !https.enabled) return notify.error('Force HTTPS needs HTTPS to be enabled.')
       if (https.enabled && https.forceHttps && !(await confirm({ title: 'Force HTTPS', message: 'After the restart the plain HTTP port only redirects to HTTPS. If the certificate does not work you lose the panel; then run "mikrobase --reset-https" on the server. Continue?', confirmText: 'Save', variant: 'warning' }))) return
@@ -153,7 +164,7 @@ export default {
     const sitePreview = computed(() => `${sites.panelHost || location.hostname}${sites.panelPath || ''}/`)
     const portalPreview = computed(() => `${sites.portalHost || location.hostname}${sites.portalPath || '/portal'}/`)
 
-    return { cleanup, saveCleanupAuto, countCleanup, runCleanup, auth, tabs, tab, busy, restartNeeded, pw, changePassword, sites, saveSites, sitePreview, portalPreview, values, saveValues, https, saveWeb, restart, db, dbHint, switchDatabase }
+    return { cleanup, saveCleanupAuto, countCleanup, runCleanup, auth, tabs, tab, busy, restartNeeded, pw, changePassword, sites, saveSites, sitePreview, portalPreview, values, saveValues, https, generateCertificate, location: window.location, saveWeb, restart, db, dbHint, switchDatabase }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
@@ -258,6 +269,8 @@ export default {
               <select v-model="https.source" class="form-select"><option value="pem">Paste the certificate and key</option><option value="path">Files on the server</option></select>
             </div>
             <template v-if="https.source === 'pem'">
+              <div class="form-group"><BaseButton variant="outline-primary" :loading="busy.cert" @click="generateCertificate"><i class="fa fa-fw fa-key"></i> Generate certificate</BaseButton>
+                <small class="d-block text-muted">Makes a self-signed certificate (10 years) for {{ location.hostname }} and fills both fields. Because it is saved, it stays the same after restarts and the browser has to trust it only once.</small></div>
               <div class="form-group"><label>Certificate (PEM, with the chain)</label><textarea v-model="https.certPem" rows="5" class="form-control" placeholder="-----BEGIN CERTIFICATE-----" spellcheck="false"></textarea></div>
               <div class="form-group"><label>Private key (PEM)</label><textarea v-model="https.keyPem" rows="5" class="form-control" placeholder="-----BEGIN PRIVATE KEY-----" spellcheck="false"></textarea></div>
               <small v-if="https.certPath" class="text-muted d-block mb-2">Now in use: {{ https.certPath }} (leave empty to keep it)</small>

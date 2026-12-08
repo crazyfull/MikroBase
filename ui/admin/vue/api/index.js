@@ -85,6 +85,7 @@ export const settingsApi = {
   switchDatabase: (body) => http.post('api/system/database', body),
   https: () => http.get('api/system/https'),
   saveHttps: (body) => http.put('api/system/https', body),
+  generateCertificate: (host) => http.post('api/system/https/generate', { host }),
   restart: () => http.post('api/system/restart'),
 }
 

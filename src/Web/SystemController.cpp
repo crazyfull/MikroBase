@@ -1,4 +1,5 @@
 #include "SystemController.h"
+#include "CertificateGenerator.h"
 
 #include <chrono>
 #include <cstdio>
@@ -48,6 +49,21 @@ void SystemController::Register(ApiRouter &router)
     router.Post("/api/system/database", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &c) { Switch(c); });
     router.Get("/api/system/https", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &c) { GetHttps(c); });
     router.Put("/api/system/https", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &c) { PutHttps(c); });
+    // a new self-signed certificate and key as text (nothing is stored until the HTTPS settings are saved)
+    router.Post("/api/system/https/generate", Access::MainOwner, [](const std::shared_ptr<ApiCall> &call) {
+        InputReader in(call->body);
+        const std::string host = in.OptionalString("host", "localhost", 253);
+        const int64_t days = in.OptionalInt("days", 3650, 1, 36500);
+        std::string cert, key, error;
+        if (!GenerateSelfSignedCertificate(host, static_cast<int>(days), cert, key, error)) {
+            call->Fail(400, error);
+            return;
+        }
+        JsonValue data = JsonValue::MakeObject();
+        data.Set("certPem", cert);
+        data.Set("keyPem", key);
+        call->Ok(std::move(data));
+    });
     router.Post("/api/system/restart", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &call) {
         if (!m_context.system) {
             call->Fail(503, "Not available");
