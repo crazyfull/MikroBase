@@ -9,6 +9,7 @@
 
 #include "Database/Database.h"
 #include "Models/Profile.h"
+#include "Repositories/MetricsRepository.h"
 #include "Repositories/OwnerRepository.h"
 #include "Repositories/ProfileRepository.h"
 #include "Repositories/RouterRepository.h"
@@ -59,9 +60,9 @@ static void TestSchema(Database &db)
     std::string error;
     const bool migrated = migrator.Migrate(error);
     Check(migrated, "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 6, "schema version is 6");
+    Check(migrator.CurrentVersion(error) == 7, "schema version is 7");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 6, "schema version is still 6");
+    Check(migrator.CurrentVersion(error) == 7, "schema version is still 7");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -465,12 +466,48 @@ static void TestUsersProfilesAndSessions(Database &db, int64_t ownerA, int64_t o
     Check(deleteOwner.ok && deleteOwner.value == 1 && rest.At(0, "n").AsInt64() == 0, "deleting an owner deletes its users, profiles and routers: " + deleteOwner.error);
 }
 
+static void TestMetrics(Database &db, int64_t ownerA, int64_t ownerB)
+{
+    MetricsRepository metrics(db);
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    const int64_t b0 = now / 900 * 900 - 3600;     // aligned, so two buckets fall into one step of 900
+    std::map<int64_t, RadiusCounts> c;
+    c[ownerA].authRequests = 5; c[ownerA].downloadBytes = 100; c[ownerA].uploadBytes = 10;
+    c[ownerB].authRequests = 2; c[ownerB].downloadBytes = 7;
+    Check(Await<int64_t>([&](auto cb) { metrics.SaveRadius(b0, c, cb); }).ok, "radius history saved");
+    Await<int64_t>([&](auto cb) { metrics.SaveRadius(b0, c, cb); });        // same bucket: counts add up
+    Await<int64_t>([&](auto cb) { metrics.SaveRadius(b0 + 300, c, cb); });
+    auto all = Await<std::vector<RadiusPoint>>([&](auto cb) { metrics.QueryRadius(0, b0, b0 + 600, 300, cb); });
+    Check(all.ok && all.value.size() == 2 && all.value[0].counts.authRequests == 14 && all.value[0].counts.downloadBytes == 214 &&
+              all.value[1].counts.authRequests == 7, "radius history of all members adds up per bucket: " + all.error);
+    auto one = Await<std::vector<RadiusPoint>>([&](auto cb) { metrics.QueryRadius(ownerA, b0, b0 + 600, 900, cb); });
+    Check(one.ok && one.value.size() == 1 && one.value[0].counts.authRequests == 15 && one.value[0].counts.uploadBytes == 30,
+          "radius history of one member, grouped in a bigger step: " + one.error);
+
+    ServerSample s;
+    s.at = now - 120; s.seconds = 60; s.cpuPermille = 200; s.memUsed = 500; s.memTotal = 1000; s.netRx = 6000; s.netTx = 3000;
+    s.procCpuPermille = 50; s.procRss = 40; s.procRx = 600; s.procTx = 300;
+    Check(Await<int64_t>([&](auto cb) { metrics.SaveServer(s, cb); }).ok, "server sample saved");
+    Check(Await<int64_t>([&](auto cb) { metrics.SaveServer(s, cb); }).ok, "the same sample twice is ignored");
+    auto sp = Await<std::vector<ServerPoint>>([&](auto cb) { metrics.QueryServer(now - 600, now, 600, cb); });
+    Check(sp.ok && sp.value.size() == 1 && sp.value[0].cpuPermille == 200 && sp.value[0].memUsed == 500 &&
+              sp.value[0].netRxPerSecond == 100 && sp.value[0].procRxPerSecond == 10, "server history: averages and bytes per second: " + sp.error);
+
+    ServerSample old = s; old.at = now - 10 * 86400;
+    Await<int64_t>([&](auto cb) { metrics.SaveServer(old, cb); });
+    Await<int64_t>([&](auto cb) { metrics.SaveRadius(now / 300 * 300 - 40 * 86400, c, cb); });
+    Check(Await<int64_t>([&](auto cb) { metrics.Prune(30, 7, cb); }).ok, "prune");
+    DatabaseResult left = db.Execute(DatabaseStatement("SELECT (SELECT COUNT(*) FROM server_stats) AS s, (SELECT COUNT(*) FROM radius_stats) AS r"));
+    Check(left.At(0, "s").AsInt64() == 1 && left.At(0, "r").AsInt64() == 4, "prune removes only the history older than the retention");
+}
+
 static void RunAll(Database &db)
 {
     TestSchema(db);
     int64_t mainOwnerId = 0;
     const int64_t sellerId = TestOwners(db, mainOwnerId);
     TestRouters(db, sellerId, mainOwnerId);
+    TestMetrics(db, sellerId, mainOwnerId);        // before the users test: it deletes the seller
     TestUsersProfilesAndSessions(db, sellerId, mainOwnerId);
 }
 
@@ -512,10 +549,10 @@ int main()
         Check(opened, "open database: " + error);
         if (opened) {
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
             RunAll(db);
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
         }
         db.Close();
     } else {

@@ -51,6 +51,8 @@ export const sessionsApi = {
 
 export const statsApi = {
   get: () => http.get('api/stats'),
+  radius: (hours = 24, ownerId = 0) => http.get('api/stats/radius', ownerId ? { hours, ownerId } : { hours }),
+  server: (hours = 1) => http.get('api/stats/server', { hours }),
 }
 
 // ---------- owners (main owner) ----------

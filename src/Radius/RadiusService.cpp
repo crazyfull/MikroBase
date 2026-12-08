@@ -1,5 +1,7 @@
 #include "RadiusService.h"
 
+#include <ctime>
+
 namespace mikrobase {
 
 RadiusService::RadiusService(netrector::EpollReactor *reactor, UserRepository &users, ProfileRepository &profiles,
@@ -52,6 +54,7 @@ void RadiusService::Stop()
     m_started = false;
     m_monitor.FlushStats();
     m_monitor.FlushTraffic();
+    m_monitor.SaveHistory(static_cast<int64_t>(std::time(nullptr)));
     *m_context.alive = false;       // database callbacks that come later are dropped
     m_monitor.Stop();
     m_server.Stop();

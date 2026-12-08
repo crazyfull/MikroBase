@@ -7,6 +7,7 @@
 
 #include "DisconnectService.h"
 #include "RadiusSettings.h"
+#include "Repositories/MetricsRepository.h"
 #include "Repositories/OwnerRepository.h"
 #include "Repositories/ProfileRepository.h"
 #include "Repositories/RouterRepository.h"
@@ -41,13 +42,17 @@ struct RadiusContext
     SessionTable table;
     RouterStatsRegistry routerStats;
     DisconnectService disconnect;
+    MetricsRepository *metrics = nullptr;                           // set by the application: the history of the dashboard is saved there
     OwnerRepository *owners = nullptr;                              // set by the application: traffic per member is saved there
     OwnerRepository::TrafficDeltas pendingTraffic;                  // owner id -> (download, upload) not saved yet; reactor thread only
 
-    void AddTraffic(int64_t ownerId, int64_t download, int64_t upload)
+    // record = false when the bytes are put back after a failed save (the history has them already)
+    void AddTraffic(int64_t ownerId, int64_t download, int64_t upload, bool record = true)
     {
         if (download <= 0 && upload <= 0)
             return;
+        if (record)
+            routerStats.AddBytes(ownerId, download, upload);
         auto &entry = pendingTraffic[ownerId];
         entry.first += download > 0 ? download : 0;
         entry.second += upload > 0 ? upload : 0;

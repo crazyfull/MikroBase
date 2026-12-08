@@ -24,6 +24,7 @@ export default {
         ? [
             { key: 'radius', label: 'RADIUS' },
             { key: 'sessions', label: 'Session history' },
+            { key: 'stats', label: 'Statistics' },
             { key: 'web', label: 'Web server' },
             { key: 'database', label: 'Database' },
           ]
@@ -85,7 +86,7 @@ export default {
     // ---- main owner settings
     const values = reactive({
       'radius.auth_port': 1812, 'radius.acct_port': 1813, 'radius.coa_port': 3799, 'radius.interim_interval': 300,
-      'radius.session_keep_days': 90, 'radius.max_sessions_per_user': 100, 'web.port': 8080, 'web.session_minutes': 10080,
+      'radius.session_keep_days': 90, 'radius.max_sessions_per_user': 100, 'stats.radius_days': 30, 'stats.server_days': 7, 'web.port': 8080, 'web.session_minutes': 10080,
     })
     const saveValues = (keys, flag) =>
       run(flag, async () => {
@@ -240,6 +241,16 @@ export default {
           <div class="form-group"><label>Keep ended sessions (days, 0 = forever)</label><input v-model="values['radius.session_keep_days']" type="number" min="0" class="form-control" /></div>
         </div>
         <BaseButton type="submit" :loading="busy.sessions">Save</BaseButton>
+      </form>
+
+      <form v-if="auth.isMainOwner" v-show="tab === 'stats'" class="forms-sample mb-4" @submit.prevent="saveValues(['stats.radius_days', 'stats.server_days'], 'stats')">
+        <p class="card-description">The graphs of the dashboard. Older history is deleted automatically.</p>
+        <hr />
+        <div class="col-lg-6 px-0">
+          <div class="form-group"><label>RADIUS bandwidth and requests (days)</label><input v-model="values['stats.radius_days']" type="number" min="1" max="3650" class="form-control" /><small class="text-muted">default 30, one point per 5 minutes and member</small></div>
+          <div class="form-group"><label>Server and MikroBase load (days)</label><input v-model="values['stats.server_days']" type="number" min="1" max="365" class="form-control" /><small class="text-muted">default 7, one sample per minute</small></div>
+        </div>
+        <BaseButton type="submit" :loading="busy.stats">Save</BaseButton>
       </form>
 
       <form v-if="auth.isMainOwner" v-show="tab === 'web'" class="forms-sample mb-4" @submit.prevent="saveWeb">

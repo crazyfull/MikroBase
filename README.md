@@ -135,6 +135,14 @@ First start creates `mikrobase.db` (SQLite) and the owner `admin` / `admin`; the
 * Login attempts are throttled; cookies are HttpOnly + SameSite=Strict. The CSP allows `'unsafe-eval'` (Vue compiles templates in the
   browser) and inline style attributes, but no inline script and no foreign origin.
 
+## Statistics history (`src/Metrics`, `MetricsRepository`)
+
+The dashboard draws graphs from two history tables (migration 7):
+
+- **RADIUS** (`radius_stats`): bandwidth (download/upload) and requests (auth, accept, reject, accounting, bad) per member in buckets of 5 minutes. The owner sees all members (or one), a member sees only the routers of its own. Kept `stats.radius_days` days (default 30).
+- **Server** (`server_stats`, main owner only): CPU, memory and network of the whole server and of the MikroBase process, one sample per minute, kept `stats.server_days` days (default 7). Read from `/proc` (Linux only). The network of the process is counted by netRector (`netrector::NetStats`: payload bytes of every socket, TLS counted as plain text).
+- Both are settings (Settings > Statistics); older rows are deleted every hour. Counts are collected in memory and written every 60 s (and at shutdown), so a crash loses at most one minute.
+
 ## Cloud backups (`src/Cloud`)
 
 The **Cloud** page of the panel backs up to Google Drive, in the folder `Mikrobase/<X>` (the root `Mikrobase` is fixed, `X` is a setting).

@@ -9,6 +9,8 @@ const std::vector<DatabaseTable> &DatabaseTables()
         {"owners", {"id", "username", "password_hash", "name", "enable", "is_main", "default_password", "created_at",
                     "panel_host", "panel_path", "portal_host", "portal_path", "clean_days"}, true, "id = ?"},
         {"member_traffic", {"id", "owner_id", "period_start", "period_end", "download_bytes", "upload_bytes"}, true, "owner_id = ?"},
+        {"radius_stats", {"bucket", "owner_id", "auth_requests", "auth_accepts", "auth_rejects", "acct_requests", "bad_requests",
+                          "download_bytes", "upload_bytes"}, false, "owner_id = ?"},
         {"profiles", {"id", "owner_id", "name", "name_for_users", "validity_seconds", "start_with", "download_limit",
                       "upload_limit", "total_limit", "rate_limit"}, true, "owner_id = ?"},
         {"users", {"id", "owner_id", "username", "password", "shared_users", "enable", "description", "phone", "email", "telegram",

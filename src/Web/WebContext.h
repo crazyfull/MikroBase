@@ -19,6 +19,7 @@
 namespace mikrobase {
 
 class CloudService;
+class MetricsRepository;
 
 // What the controllers of both panels share.
 struct WebContext
@@ -32,6 +33,7 @@ struct WebContext
     SettingsRepository &settings;
     RadiusService *radius;          // may be null (tests of the web part alone)
 
+    MetricsRepository *metrics = nullptr;   // the history behind the graphs of the dashboard
     CloudService *cloud = nullptr;      // backups to the cloud; null in tests of the web part alone
     SystemControl *system = nullptr;    // the process itself (database switch); null in tests of the web part alone
     SiteTable sites;                // addresses of the owners' panels

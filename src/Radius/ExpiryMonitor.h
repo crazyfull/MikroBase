@@ -1,6 +1,7 @@
 #ifndef MIKROBASE_EXPIRYMONITOR_H
 #define MIKROBASE_EXPIRYMONITOR_H
 
+#include "Metrics/SystemSampler.h"
 #include "RadiusContext.h"
 #include "ProfileSwitcher.h"
 #include "SessionTerminator.h"
@@ -25,6 +26,7 @@ public:
     void Stop();
     void FlushStats();
     void FlushTraffic();            // saves the traffic collected per member (every 10 minutes, and at stop)  // saves the changed router counters
+    void SaveHistory(int64_t now); // the counts of the last minute and one look at the server (every 60 s, and at stop)
     void Tick();        // one round; public so tests can run it without waiting
 
 private:
@@ -37,6 +39,9 @@ private:
     int64_t m_lastUserClean = 0;
     int64_t m_lastFlush = 0;
     int64_t m_lastExpire = 0;
+    int64_t m_lastHistory = 0;
+    int64_t m_lastPrune = 0;
+    SystemSampler m_sampler;
 };
 
 } // namespace mikrobase

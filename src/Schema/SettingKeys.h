@@ -15,6 +15,10 @@ namespace SettingKeys {
     constexpr const char *WebSessionMinutes = "web.session_minutes"; // a panel / portal sign-in ends after this many idle minutes, default 10080 (7 days)
     constexpr const char *SessionKeepDays = "radius.session_keep_days"; // ended sessions older than this are deleted, 0 = keep, default 90
 
+    // How long the history of the dashboard is kept (days).
+    constexpr const char *StatsRadiusDays = "stats.radius_days";   // requests and traffic per 5 minutes, default 30
+    constexpr const char *StatsServerDays = "stats.server_days";   // CPU, memory and network of the server and of MikroBase, default 7
+
     // Cloud backup (Google Drive). Main owner only; never copied into a backup file.
     constexpr const char *CloudClientId = "cloud.client_id";
     constexpr const char *CloudClientSecret = "cloud.client_secret";

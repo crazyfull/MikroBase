@@ -19,6 +19,7 @@
 #include "Core/StartupConfig.h"
 #include "Database/Database.h"
 #include "Radius/RadiusService.h"
+#include "Repositories/MetricsRepository.h"
 #include "Repositories/OwnerRepository.h"
 #include "Repositories/ProfileRepository.h"
 #include "Repositories/RouterRepository.h"
@@ -230,6 +231,7 @@ int Application::Main(int argc, char **argv)
     }
 
     OwnerRepository owners(database);
+    MetricsRepository metrics(database);
     if (command == Command::Sites || command == Command::ResetSites)
         return RunSitesCommand(owners, command == Command::ResetSites, commandOwner);
     UserRepository users(database);
@@ -278,6 +280,7 @@ int Application::Main(int argc, char **argv)
     onReactor([&] {
         radius = std::make_unique<RadiusService>(&reactor, users, profiles, userProfiles, sessions, routers, radiusSettings);
         radius->SetOwnerRepository(&owners);
+        radius->SetMetricsRepository(&metrics);
         radiusOk = radius->Start(error);
     });
 
@@ -295,6 +298,7 @@ int Application::Main(int argc, char **argv)
                                                    [&] { radius->Stop(); },
                                                    [&](std::string &err) { return radius->Start(err); });
         context->system = control.get();
+        context->metrics = &metrics;
         cloud = std::make_unique<CloudService>(database, control.get(), control->ConfigDirectory() + "/cloud-work");
         cloud->SetOwnerRestoredHook([&context](int64_t ownerId) {
             // the panel addresses and the routers of the restored owner may have changed; its online users are dropped

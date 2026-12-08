@@ -39,10 +39,10 @@ static int64_t Now() { return static_cast<int64_t>(std::time(nullptr)); }
 void AuthHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &from, const std::shared_ptr<const Router> &router)
 {
     auto attempt = std::make_shared<Attempt>(request, from, router);
-    m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::AuthRequest);
+    m_context.routerStats.Count(router->id, router->ownerId, RouterStatsRegistry::Counter::AuthRequest);
     attempt->username = request.getAttribute(USER_NAME).strValue;
     if (attempt->username.empty()) {
-        m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::BadRequest);
+        m_context.routerStats.Count(router->id, router->ownerId, RouterStatsRegistry::Counter::BadRequest);
         Reject(*attempt, GenericFailure);
         return;
     }
@@ -148,7 +148,7 @@ void AuthHandler::Accept(Attempt &attempt, int64_t expiresAt)
     if (attempt.password.method == PasswordVerifier::Method::MsChapV2)
         response.AddMSCHAPv2Result(attempt.password.v2);
     response.Send(ACCESS_ACCEPT, &attempt.from);
-    m_context.routerStats.Count(attempt.router->id, RouterStatsRegistry::Counter::AuthAccept);
+    m_context.routerStats.Count(attempt.router->id, attempt.router->ownerId, RouterStatsRegistry::Counter::AuthAccept);
 }
 
 void AuthHandler::Reject(Attempt &attempt, const std::string &reason)
@@ -159,7 +159,7 @@ void AuthHandler::Reject(Attempt &attempt, const std::string &reason)
     if (attempt.password.method == PasswordVerifier::Method::MsChapV1 || attempt.password.method == PasswordVerifier::Method::MsChapV2)
         response.AddMSCHAPError(attempt.password.msIdent);
     response.Send(ACCESS_REJECT, &attempt.from);
-    m_context.routerStats.Count(attempt.router->id, RouterStatsRegistry::Counter::AuthReject);
+    m_context.routerStats.Count(attempt.router->id, attempt.router->ownerId, RouterStatsRegistry::Counter::AuthReject);
 }
 
 } // namespace mikrobase

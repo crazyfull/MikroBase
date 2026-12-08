@@ -32,7 +32,7 @@ void ExpiryMonitor::FlushTraffic()
             return;
         m_context.Post([this, deltas] {         // not saved: keep the bytes for the next round
             for (const auto &entry : deltas)
-                m_context.AddTraffic(entry.first, entry.second.first, entry.second.second);
+                m_context.AddTraffic(entry.first, entry.second.first, entry.second.second, false);
         });
     });
 }
@@ -41,6 +41,21 @@ void ExpiryMonitor::FlushStats()
 {
     for (const RouterStats &stats : m_context.routerStats.TakeChanged())
         m_context.routers.SaveStats(stats, [](RepositoryResult<int64_t> &&) {});
+}
+
+// The history of the dashboard: the counts of the last minute and one look at the server, every 60 seconds.
+void ExpiryMonitor::SaveHistory(int64_t now)
+{
+    if (!m_context.metrics)
+        return;
+    std::map<int64_t, RadiusCounts> window = m_context.routerStats.TakeWindow();
+    if (!window.empty()) {
+        const int64_t bucket = now / MetricsRepository::kBucketSeconds * MetricsRepository::kBucketSeconds;
+        m_context.metrics->SaveRadius(bucket, window, [](RepositoryResult<int64_t> &&) {});
+    }
+    ServerSample sample;
+    if (m_sampler.Sample(sample))
+        m_context.metrics->SaveServer(sample, [](RepositoryResult<int64_t> &&) {});
 }
 
 void ExpiryMonitor::Tick()
@@ -73,6 +88,11 @@ void ExpiryMonitor::Tick()
         FlushStats();
     }
 
+    if (now - m_lastHistory >= 60) {
+        m_lastHistory = now;
+        SaveHistory(now);
+    }
+
     // the traffic of the members is saved every 10 minutes
     if (now - m_lastTrafficFlush >= 600) {
         m_lastTrafficFlush = now;
@@ -80,6 +100,10 @@ void ExpiryMonitor::Tick()
     }
 
     // once an hour
+    if (m_context.metrics && now - m_lastPrune >= 3600) {
+        m_lastPrune = now;
+        m_context.metrics->PruneFromSettings([](RepositoryResult<int64_t> &&) {});
+    }
     if (m_context.settings.sessionKeepSeconds > 0 && now - m_lastCleanup >= 3600) {
         m_lastCleanup = now;
         m_context.sessions.DeleteEndedBefore(now - m_context.settings.sessionKeepSeconds, [](RepositoryResult<int64_t> &&) {});

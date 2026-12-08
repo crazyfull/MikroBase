@@ -23,6 +23,8 @@ const std::map<std::string, Rule> &Rules()
         {SettingKeys::SessionKeepDays, {0, 3650}},
         {SettingKeys::WebSessionMinutes, {5, 525600}},
         {SettingKeys::MaxSessionsPerUser, {10, 100000}},
+        {SettingKeys::StatsRadiusDays, {1, 3650}},
+        {SettingKeys::StatsServerDays, {1, 365}},
     };
     return rules;
 }

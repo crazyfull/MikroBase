@@ -4,15 +4,19 @@ import DonutChart from '../components/ui/DonutChart.js'
 import { statsApi } from '../api/index.js'
 import { useNotify, errorMessage } from '../composables/useNotify.js'
 import { useAutoRefresh } from '../composables/useAutoRefresh.js'
+import StatsCharts from '../components/StatsCharts.js'
+import { useAuthStore } from '../stores/auth.js'
 import RefreshButton from '../components/ui/RefreshButton.js'
 import { formatBytes } from '../utils/format.js'
 
 // Only classes that already exist in res/style.css are used here: badge-*, icon-box-*, text-*, progress, bg-*.
 export default {
   name: 'DashboardView',
-  components: { PageHeader, DonutChart, RefreshButton },
+  components: { PageHeader, DonutChart, RefreshButton, StatsCharts },
   setup() {
     const notify = useNotify()
+    const auth = useAuthStore()
+    const tick = ref(0)
     const stats = ref(null)
     const updatedAt = ref('')
     const loading = ref(false)
@@ -37,6 +41,7 @@ export default {
           online: Number(data.online ?? 0), disabled: Number(data.disabled ?? 0), routers: Number(data.routers ?? 0), profiles: Number(data.profiles ?? 0),
         }
         updatedAt.value = new Date().toLocaleTimeString()
+        tick.value++
         error.value = ''
       } catch (e) {
         error.value = errorMessage(e)
@@ -67,7 +72,7 @@ export default {
 
     const { left, spinning, refresh } = useAutoRefresh(load, 60)
 
-    return { left, spinning, refresh, formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }
+    return { auth, tick, left, spinning, refresh, formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }
   },
   template: `
     <div class="card"><div class="card-body">
@@ -135,6 +140,7 @@ export default {
             </div></div>
           </div>
         </div>
+        <StatsCharts :is-main="auth.isMainOwner" :tick="tick" />
       </template>
       <div v-else-if="loading" class="text-center text-muted py-5">Loading statistics...</div>
     </div></div>

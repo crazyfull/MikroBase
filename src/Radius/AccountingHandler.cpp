@@ -59,11 +59,11 @@ void AccountingHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &fr
 {
     EZResponse response;
     response.Send(ACCOUNTING_RESPONSE, &from);
-    m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::AcctRequest);
+    m_context.routerStats.Count(router->id, router->ownerId, RouterStatsRegistry::Counter::AcctRequest);
 
     AttrValue status = request.getAttribute(ACCT_STATUS_TYPE);
     if (!status.valid) {
-        m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::BadRequest);
+        m_context.routerStats.Count(router->id, router->ownerId, RouterStatsRegistry::Counter::BadRequest);
         return;
     }
     const int type = static_cast<int>(status.intValue);
@@ -87,7 +87,7 @@ void AccountingHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &fr
             report->terminateCause = "Cause-" + std::to_string(cause.intValue);
     }
     if (report->acctSessionId.empty() || report->username.empty()) {
-        m_context.routerStats.Count(router->id, RouterStatsRegistry::Counter::BadRequest);
+        m_context.routerStats.Count(router->id, router->ownerId, RouterStatsRegistry::Counter::BadRequest);
         return;
     }
 

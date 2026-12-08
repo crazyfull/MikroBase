@@ -169,6 +169,36 @@ CREATE TABLE IF NOT EXISTS cloud_log (
 CREATE INDEX IF NOT EXISTS idx_cloud_log_at ON cloud_log(at);
 )SQL";
 
+// History for the dashboard: what the routers asked and how much traffic they reported (per member and 5 minutes),
+// and how busy the server and the MikroBase process were (every minute).
+static const char *StatsHistorySchema = R"SQL(
+CREATE TABLE radius_stats (
+    bucket BIGINT NOT NULL,
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    auth_requests BIGINT NOT NULL DEFAULT 0,
+    auth_accepts BIGINT NOT NULL DEFAULT 0,
+    auth_rejects BIGINT NOT NULL DEFAULT 0,
+    acct_requests BIGINT NOT NULL DEFAULT 0,
+    bad_requests BIGINT NOT NULL DEFAULT 0,
+    download_bytes BIGINT NOT NULL DEFAULT 0,
+    upload_bytes BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (bucket, owner_id)
+);
+CREATE TABLE server_stats (
+    at BIGINT NOT NULL PRIMARY KEY,
+    seconds INTEGER NOT NULL DEFAULT 60,
+    cpu_permille INTEGER NOT NULL DEFAULT 0,
+    mem_used BIGINT NOT NULL DEFAULT 0,
+    mem_total BIGINT NOT NULL DEFAULT 0,
+    net_rx BIGINT NOT NULL DEFAULT 0,
+    net_tx BIGINT NOT NULL DEFAULT 0,
+    proc_cpu_permille INTEGER NOT NULL DEFAULT 0,
+    proc_rss BIGINT NOT NULL DEFAULT 0,
+    proc_rx BIGINT NOT NULL DEFAULT 0,
+    proc_tx BIGINT NOT NULL DEFAULT 0
+);
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
@@ -178,6 +208,7 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {4, "expiry time of user profiles, automatic clean-up of old expired users", ProfileEndedSchema},
         {5, "traffic per member", MemberTrafficSchema},
         {6, "cloud backup history", CloudLogSchema},
+        {7, "radius and server statistics history", StatsHistorySchema},
     };
     return migrations;
 }

@@ -332,7 +332,7 @@ int main()
         const bool opened = db.Open(config, error);
         Check(opened, "open database: " + error);
         if (opened) {
-            const char *drop = "DROP TABLE IF EXISTS cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE";
+            const char *drop = "DROP TABLE IF EXISTS server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE";
             db.Execute(DatabaseStatement::Script(drop));
             RunAll(db, std::string(dir) + "/p");
             db.Execute(DatabaseStatement::Script(drop));
