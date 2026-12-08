@@ -17,6 +17,8 @@ namespace SettingKeys {
 
     // How long the history of the dashboard is kept (days).
     constexpr const char *StatsRadiusDays = "stats.radius_days";   // requests and traffic per 5 minutes, default 30
+    constexpr const char *StatsRadiusInterval = "stats.radius_interval";   // seconds per saved RADIUS point, default 60
+    constexpr const char *StatsServerInterval = "stats.server_interval";   // seconds between two server samples, default 5
     constexpr const char *StatsServerDays = "stats.server_days";   // CPU, memory and network of the server and of MikroBase, default 7
 
     // Cloud backup (Google Drive). Main owner only; never copied into a backup file.

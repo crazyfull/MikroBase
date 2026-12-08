@@ -14,7 +14,7 @@ export default {
     return { emit }
   },
   template: `
-  <ul class="nav nav-tabs" role="tablist">
+  <ul class="nav nav-tabs flex-wrap" role="tablist" style="overflow:visible">
     <li v-for="t in tabs" :key="t.key" class="nav-item" role="presentation">
       <a class="nav-link" :class="{ active: modelValue === t.key }" href="#" role="tab" @click.prevent="emit('update:modelValue', t.key)">{{ t.label }}</a>
     </li>

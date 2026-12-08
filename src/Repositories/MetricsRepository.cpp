@@ -34,42 +34,65 @@ void RunAll(Database &database, std::shared_ptr<std::vector<DatabaseStatement>> 
 
 } // namespace
 
+namespace {
+DatabaseStatement RadiusStatement(int64_t bucket, int64_t ownerId, const RadiusCounts &c)
+{
+    return DatabaseStatement(
+        "INSERT INTO radius_stats (bucket, owner_id, auth_requests, auth_accepts, auth_rejects, acct_requests, bad_requests, "
+        "download_bytes, upload_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(bucket, owner_id) DO UPDATE SET "
+        "auth_requests = radius_stats.auth_requests + excluded.auth_requests, "
+        "auth_accepts = radius_stats.auth_accepts + excluded.auth_accepts, "
+        "auth_rejects = radius_stats.auth_rejects + excluded.auth_rejects, "
+        "acct_requests = radius_stats.acct_requests + excluded.acct_requests, "
+        "bad_requests = radius_stats.bad_requests + excluded.bad_requests, "
+        "download_bytes = radius_stats.download_bytes + excluded.download_bytes, "
+        "upload_bytes = radius_stats.upload_bytes + excluded.upload_bytes",
+        {bucket, ownerId, c.authRequests, c.authAccepts, c.authRejects, c.acctRequests, c.badRequests, c.downloadBytes, c.uploadBytes});
+}
+
+DatabaseStatement ServerStatement(const ServerSample &s)
+{
+    return DatabaseStatement(
+        "INSERT INTO server_stats (at, seconds, cpu_permille, mem_used, mem_total, net_rx, net_tx, proc_cpu_permille, "
+        "proc_rss, proc_rx, proc_tx) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(at) DO NOTHING",
+        {s.at, static_cast<int64_t>(s.seconds), static_cast<int64_t>(s.cpuPermille), s.memUsed, s.memTotal, s.netRx, s.netTx,
+         static_cast<int64_t>(s.procCpuPermille), s.procRss, s.procRx, s.procTx});
+}
+} // namespace
+
 void MetricsRepository::SaveRadius(int64_t bucket, const std::map<int64_t, RadiusCounts> &counts, RepositoryCallback<int64_t> callback)
 {
+    SaveRadiusBatch(RadiusBatch{{bucket, counts}}, std::move(callback));
+}
+
+void MetricsRepository::SaveRadiusBatch(const RadiusBatch &batch, RepositoryCallback<int64_t> callback)
+{
     auto statements = std::make_shared<std::vector<DatabaseStatement>>();
-    for (const auto &entry : counts) {
-        const RadiusCounts &c = entry.second;
-        statements->push_back(DatabaseStatement(
-            "INSERT INTO radius_stats (bucket, owner_id, auth_requests, auth_accepts, auth_rejects, acct_requests, bad_requests, "
-            "download_bytes, upload_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(bucket, owner_id) DO UPDATE SET "
-            "auth_requests = radius_stats.auth_requests + excluded.auth_requests, "
-            "auth_accepts = radius_stats.auth_accepts + excluded.auth_accepts, "
-            "auth_rejects = radius_stats.auth_rejects + excluded.auth_rejects, "
-            "acct_requests = radius_stats.acct_requests + excluded.acct_requests, "
-            "bad_requests = radius_stats.bad_requests + excluded.bad_requests, "
-            "download_bytes = radius_stats.download_bytes + excluded.download_bytes, "
-            "upload_bytes = radius_stats.upload_bytes + excluded.upload_bytes",
-            {bucket, entry.first, c.authRequests, c.authAccepts, c.authRejects, c.acctRequests, c.badRequests, c.downloadBytes, c.uploadBytes}));
-    }
+    for (const auto &period : batch)
+        for (const auto &entry : period.second)
+            statements->push_back(RadiusStatement(period.first, entry.first, entry.second));
+    RunAll(m_database, statements, std::move(callback));
+}
+
+void MetricsRepository::SaveServerBatch(const std::vector<ServerSample> &samples, RepositoryCallback<int64_t> callback)
+{
+    auto statements = std::make_shared<std::vector<DatabaseStatement>>();
+    for (const ServerSample &sample : samples)
+        statements->push_back(ServerStatement(sample));
     RunAll(m_database, statements, std::move(callback));
 }
 
 void MetricsRepository::SaveServer(const ServerSample &s, RepositoryCallback<int64_t> callback)
 {
-    ExecuteForCount(DatabaseStatement(
-                        "INSERT INTO server_stats (at, seconds, cpu_permille, mem_used, mem_total, net_rx, net_tx, proc_cpu_permille, "
-                        "proc_rss, proc_rx, proc_tx) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                        "ON CONFLICT(at) DO NOTHING",
-                        {s.at, static_cast<int64_t>(s.seconds), static_cast<int64_t>(s.cpuPermille), s.memUsed, s.memTotal, s.netRx, s.netTx,
-                         static_cast<int64_t>(s.procCpuPermille), s.procRss, s.procRx, s.procTx}),
-                    std::move(callback));
+    SaveServerBatch(std::vector<ServerSample>{s}, std::move(callback));
 }
 
 void MetricsRepository::QueryRadius(int64_t ownerId, int64_t from, int64_t to, int64_t step, RepositoryCallback<std::vector<RadiusPoint>> callback)
 {
-    if (step < kBucketSeconds)
-        step = kBucketSeconds;
+    if (step < 1)
+        step = 1;
     std::string sql = "SELECT (bucket / CAST(? AS BIGINT)) * CAST(? AS BIGINT) AS t, SUM(auth_requests) AS a, SUM(auth_accepts) AS b, "
                       "SUM(auth_rejects) AS c, SUM(acct_requests) AS d, SUM(bad_requests) AS e, SUM(download_bytes) AS f, "
                       "SUM(upload_bytes) AS g FROM radius_stats WHERE bucket >= ? AND bucket < ?";
@@ -97,8 +120,8 @@ void MetricsRepository::QueryRadius(int64_t ownerId, int64_t from, int64_t to, i
 
 void MetricsRepository::QueryServer(int64_t from, int64_t to, int64_t step, RepositoryCallback<std::vector<ServerPoint>> callback)
 {
-    if (step < 60)
-        step = 60;
+    if (step < 1)
+        step = 1;
     // averages weighted by the length of each sample; the network columns become bytes per second
     QueryRows<ServerPoint>(
         DatabaseStatement(

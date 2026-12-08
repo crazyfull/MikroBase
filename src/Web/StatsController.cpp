@@ -58,7 +58,7 @@ void Finish(const std::shared_ptr<ApiCall> &call, const std::shared_ptr<Gatherin
 }
 
 namespace {
-// The graphs show at most ~288 points: the step grows with the range (a multiple of 5 minutes).
+// The graphs show at most ~288 points: the step grows with the range (a multiple of the saving interval).
 int64_t StepFor(int64_t seconds, int64_t minimum)
 {
     int64_t step = (seconds / 288 + minimum - 1) / minimum * minimum;
@@ -77,7 +77,7 @@ void StatsController::Register(ApiRouter &router)
         }
         const int64_t hours = std::min<int64_t>(std::max<int64_t>(call->QueryInt("hours", 24), 1), 24 * 3650);
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
-        const int64_t step = StepFor(hours * 3600, MetricsRepository::kBucketSeconds);
+        const int64_t step = StepFor(hours * 3600, m_context.metrics->RadiusInterval());
         const int64_t to = (now / step + 1) * step;
         const int64_t from = to - (hours * 3600 / step + 1) * step;
         const int64_t ownerId = call->session->isMain ? call->QueryInt("ownerId", 0) : call->session->ownerId;
@@ -117,7 +117,7 @@ void StatsController::Register(ApiRouter &router)
         }
         const int64_t hours = std::min<int64_t>(std::max<int64_t>(call->QueryInt("hours", 1), 1), 24 * 365);
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
-        const int64_t step = StepFor(hours * 3600, 60);
+        const int64_t step = StepFor(hours * 3600, m_context.metrics->ServerInterval());
         const int64_t to = (now / step + 1) * step;
         const int64_t from = to - (hours * 3600 / step + 1) * step;
         m_context.metrics->QueryServer(from, to, step, [call, step, from, to](RepositoryResult<std::vector<ServerPoint>> &&r) {

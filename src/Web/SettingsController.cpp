@@ -1,4 +1,5 @@
 #include "SettingsController.h"
+#include "Repositories/MetricsRepository.h"
 
 #include <atomic>
 #include <map>
@@ -25,6 +26,8 @@ const std::map<std::string, Rule> &Rules()
         {SettingKeys::MaxSessionsPerUser, {10, 100000}},
         {SettingKeys::StatsRadiusDays, {1, 3650}},
         {SettingKeys::StatsServerDays, {1, 365}},
+        {SettingKeys::StatsRadiusInterval, {1, 3600}},
+        {SettingKeys::StatsServerInterval, {1, 3600}},
     };
     return rules;
 }
@@ -96,6 +99,10 @@ void SettingsController::Register(ApiRouter &router)
                 m_context.ownerTokens.SetTtl(seconds);
                 m_context.userTokens.SetTtl(seconds);
             }
+            if (m_context.metrics && change.first == SettingKeys::StatsRadiusInterval)       // applies at once
+                m_context.metrics->SetRadiusInterval(std::stoi(change.second));
+            if (m_context.metrics && change.first == SettingKeys::StatsServerInterval)
+                m_context.metrics->SetServerInterval(std::stoi(change.second));
             m_context.settings.Set(change.first, change.second, [call, writing](RepositoryResult<int64_t> &&result) {
                 if (!result.ok) {
                     std::lock_guard<std::mutex> lock(writing->mutex);

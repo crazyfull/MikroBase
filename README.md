@@ -139,9 +139,9 @@ First start creates `mikrobase.db` (SQLite) and the owner `admin` / `admin`; the
 
 The dashboard draws graphs from two history tables (migration 7):
 
-- **RADIUS** (`radius_stats`): bandwidth (download/upload) and requests (auth, accept, reject, accounting, bad) per member in buckets of 5 minutes. The owner sees all members (or one), a member sees only the routers of its own. Kept `stats.radius_days` days (default 30).
-- **Server** (`server_stats`, main owner only): CPU, memory and network of the whole server and of the MikroBase process, one sample per minute, kept `stats.server_days` days (default 7). Read from `/proc` (Linux only). The network of the process is counted by netRector (`netrector::NetStats`: payload bytes of every socket, TLS counted as plain text).
-- Both are settings (Settings > Statistics); older rows are deleted every hour. Counts are collected in memory and written every 60 s (and at shutdown), so a crash loses at most one minute.
+- **RADIUS** (`radius_stats`): bandwidth (download/upload) and requests (auth, accept, reject, accounting, bad) per member in periods of `stats.radius_interval` seconds (default 60, down to 1). The owner sees all members (or one), a member sees only the routers of its own. Kept `stats.radius_days` days (default 30).
+- **Server** (`server_stats`, main owner only): CPU, memory and network of the whole server and of the MikroBase process, one sample every `stats.server_interval` seconds (default 5, down to 1; each point is the average of its interval, so a long step smooths short peaks), kept `stats.server_days` days (default 7). Read from `/proc` (Linux only). The network of the process is counted by netRector (`netrector::NetStats`: payload bytes of every socket, TLS counted as plain text).
+- Both are settings (Settings > Statistics); older rows are deleted every hour. Counts and samples are collected in memory and written in one batch every 30 s (and at shutdown), so a short interval costs rows, not database writes per second; a crash loses at most 30 seconds. The dashboard has the tabs Overview, RADIUS traffic and Server; the interval changes apply at once (Settings > History).
 
 ## Cloud backups (`src/Cloud`)
 

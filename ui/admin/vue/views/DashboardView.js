@@ -6,17 +6,20 @@ import { useNotify, errorMessage } from '../composables/useNotify.js'
 import { useAutoRefresh } from '../composables/useAutoRefresh.js'
 import StatsCharts from '../components/StatsCharts.js'
 import { useAuthStore } from '../stores/auth.js'
+import AppTabs from '../components/ui/AppTabs.js'
 import RefreshButton from '../components/ui/RefreshButton.js'
 import { formatBytes } from '../utils/format.js'
 
 // Only classes that already exist in res/style.css are used here: badge-*, icon-box-*, text-*, progress, bg-*.
 export default {
   name: 'DashboardView',
-  components: { PageHeader, DonutChart, RefreshButton, StatsCharts },
+  components: { PageHeader, DonutChart, RefreshButton, StatsCharts, AppTabs },
   setup() {
     const notify = useNotify()
     const auth = useAuthStore()
     const tick = ref(0)
+    const tab = ref('overview')
+    const tabs = computed(() => [{ key: 'overview', label: 'Overview' }, { key: 'radius', label: 'RADIUS traffic' }, ...(auth.isMainOwner ? [{ key: 'server', label: 'Server' }] : [])])
     const stats = ref(null)
     const updatedAt = ref('')
     const loading = ref(false)
@@ -72,7 +75,7 @@ export default {
 
     const { left, spinning, refresh } = useAutoRefresh(load, 60)
 
-    return { auth, tick, left, spinning, refresh, formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }
+    return { auth, tick, tab, tabs, left, spinning, refresh, formatBytes, stats, updatedAt, loading, error, GROUPS, load, summary, percent, segments, barWidth }
   },
   template: `
     <div class="card"><div class="card-body">
@@ -83,7 +86,8 @@ export default {
 
       <div v-if="error && !stats" class="alert alert-danger">{{ error }}</div>
 
-      <template v-if="stats">
+      <AppTabs v-model="tab" :tabs="tabs">
+      <template v-if="stats && tab === 'overview'">
         <div class="row g-3 mb-3">
           <div v-for="s in summary" :key="s.label" class="col-6 col-md-4 col-xl">
             <div class="card"><div class="card-body text-center">
@@ -140,9 +144,11 @@ export default {
             </div></div>
           </div>
         </div>
-        <StatsCharts :is-main="auth.isMainOwner" :tick="tick" />
       </template>
-      <div v-else-if="loading" class="text-center text-muted py-5">Loading statistics...</div>
+      <StatsCharts v-if="tab === 'radius'" section="radius" :tick="tick" />
+      <StatsCharts v-else-if="tab === 'server' && auth.isMainOwner" section="server" :tick="tick" />
+      <div v-else-if="loading && !stats" class="text-center text-muted py-5">Loading statistics...</div>
+      </AppTabs>
     </div></div>
   `,
 }

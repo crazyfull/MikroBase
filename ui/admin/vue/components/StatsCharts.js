@@ -18,7 +18,7 @@ const RANGES = [
 export default {
   name: 'StatsCharts',
   components: { LineChart },
-  props: { isMain: Boolean, tick: { type: Number, default: 0 } },
+  props: { section: { type: String, default: 'radius' }, tick: { type: Number, default: 0 } },
   setup(props) {
     const hours = ref(24)
     const serverHours = ref(1)
@@ -30,15 +30,24 @@ export default {
     const permille = (v) => (v / 10).toFixed(1) + '%'
     const bytesPerStep = (v) => formatBytes(v)
 
+    const radiusStep = ref(0)
+    const serverStep = ref(0)
     async function loadRadius() {
+      if (props.section !== 'radius') return
       try {
-        radius.value = (await statsApi.radius(hours.value)).points || []
+        const data = await statsApi.radius(hours.value)
+        radius.value = data.points || []
+        radiusStep.value = data.step || 0
         error.value = ''
       } catch (e) { error.value = errorMessage(e) }
     }
     async function loadServer() {
-      if (!props.isMain) return
-      try { server.value = (await statsApi.server(serverHours.value)).points || [] } catch (e) { error.value = errorMessage(e) }
+      if (props.section !== 'server') return
+      try {
+        const data = await statsApi.server(serverHours.value)
+        server.value = data.points || []
+        serverStep.value = data.step || 0
+      } catch (e) { error.value = errorMessage(e) }
     }
     const col = (rows, k) => rows.map((p) => Number(p[k] || 0))
 
@@ -83,14 +92,15 @@ export default {
     watch(hours, loadRadius)
     watch(serverHours, loadServer)
     watch(() => props.tick, () => { loadRadius(); loadServer() })
-    return { RANGES, hours, serverHours, rTimes, traffic, requests, totals, sTimes, cpu, mem, net, procNet, memTotal, cpuMax, error, formatBytes, rate, permille, bytesPerStep }
+    const stepText = (v) => (v >= 3600 ? v / 3600 + ' h' : v >= 60 ? Math.round((v / 60) * 10) / 10 + ' min' : v + ' s')
+    return { radiusStep, serverStep, stepText, RANGES, hours, serverHours, rTimes, traffic, requests, totals, sTimes, cpu, mem, net, procNet, memTotal, cpuMax, error, formatBytes, rate, permille, bytesPerStep }
   },
   template: `
     <div>
       <div v-if="error" class="alert alert-danger mt-3">{{ error }}</div>
-      <div class="row g-3 mt-1">
+      <div v-if="section === 'radius'" class="row g-3 mt-1">
         <div class="col-12 d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <h5 class="mb-0">RADIUS history</h5>
+          <h5 class="mb-0">RADIUS history <small class="text-muted" v-if="radiusStep">· one point = {{ stepText(radiusStep) }}</small></h5>
           <select v-model.number="hours" class="form-control w-auto"><option v-for="r in RANGES" :key="r.hours" :value="r.hours">{{ r.label }}</option></select>
         </div>
         <div class="col-12 col-xl-6"><div class="card h-100"><div class="card-body">
@@ -102,9 +112,9 @@ export default {
           <LineChart :times="rTimes" :series="requests" :format="(v) => Math.round(v).toLocaleString()" />
         </div></div></div>
       </div>
-      <div v-if="isMain" class="row g-3 mt-1">
+      <div v-else class="row g-3 mt-1">
         <div class="col-12 d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <h5 class="mb-0">Server</h5>
+          <h5 class="mb-0">Server <small class="text-muted" v-if="serverStep">· one point = {{ stepText(serverStep) }} (average)</small></h5>
           <select v-model.number="serverHours" class="form-control w-auto"><option v-for="r in RANGES" :key="r.hours" :value="r.hours">{{ r.label }}</option></select>
         </div>
         <div class="col-12 col-xl-6"><div class="card h-100"><div class="card-body">

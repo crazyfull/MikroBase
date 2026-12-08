@@ -26,7 +26,8 @@ public:
     void Stop();
     void FlushStats();
     void FlushTraffic();            // saves the traffic collected per member (every 10 minutes, and at stop)  // saves the changed router counters
-    void SaveHistory(int64_t now); // the counts of the last minute and one look at the server (every 60 s, and at stop)
+    void HistoryTick();            // every second: closes a finished RADIUS period, takes a server sample when one is due, saves in batches
+    void SaveHistory(int64_t now); // closes the open period, samples once more and saves everything now (at stop)
     void Tick();        // one round; public so tests can run it without waiting
 
 private:
@@ -34,12 +35,18 @@ private:
     SessionTerminator &m_terminator;
     ProfileSwitcher &m_switcher;
     int m_timer = -1;
+    int m_historyTimer = -1;
+    int64_t m_windowBucket = 0;                 // the RADIUS period the counts in memory belong to
+    int64_t m_lastSample = 0;
+    int64_t m_lastHistorySave = 0;
+    MetricsRepository::RadiusBatch m_pendingRadius;
+    std::vector<ServerSample> m_pendingServer;
+    void FlushHistory();
     int64_t m_lastCleanup = 0;
     int64_t m_lastTrafficFlush = 0;
     int64_t m_lastUserClean = 0;
     int64_t m_lastFlush = 0;
     int64_t m_lastExpire = 0;
-    int64_t m_lastHistory = 0;
     int64_t m_lastPrune = 0;
     SystemSampler m_sampler;
 };

@@ -253,6 +253,8 @@ int Application::Main(int argc, char **argv)
     }
     const auto &values = stored.value;
 
+    metrics.SetRadiusInterval(IntSetting(values, SettingKeys::StatsRadiusInterval, 60));
+    metrics.SetServerInterval(IntSetting(values, SettingKeys::StatsServerInterval, 5));
     RadiusSettings radiusSettings;
     radiusSettings.authPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::AuthPort, 1812));
     radiusSettings.acctPort = static_cast<uint16_t>(IntSetting(values, SettingKeys::AcctPort, 1813));

@@ -10,6 +10,8 @@ void ExpiryMonitor::Start()
         return;
     const int interval = m_context.settings.monitorSeconds > 0 ? m_context.settings.monitorSeconds : 10;
     m_timer = m_context.reactor->addTimer(interval * 1000, [this] { Tick(); });
+    if (m_context.metrics)
+        m_historyTimer = m_context.reactor->addTimer(1000, [this] { HistoryTick(); });
 }
 
 void ExpiryMonitor::Stop()
@@ -17,6 +19,10 @@ void ExpiryMonitor::Stop()
     if (m_timer >= 0) {
         m_context.reactor->removeTimer(m_timer);
         m_timer = -1;
+    }
+    if (m_historyTimer >= 0) {
+        m_context.reactor->removeTimer(m_historyTimer);
+        m_historyTimer = -1;
     }
 }
 
@@ -43,19 +49,61 @@ void ExpiryMonitor::FlushStats()
         m_context.routers.SaveStats(stats, [](RepositoryResult<int64_t> &&) {});
 }
 
-// The history of the dashboard: the counts of the last minute and one look at the server, every 60 seconds.
+// The history of the dashboard. The counts and the samples are collected in memory (the period and the sampling
+// interval are settings, down to one second) and written in one batch every 30 seconds, so a short interval
+// costs memory and a few more rows, not a database write per second.
+void ExpiryMonitor::HistoryTick()
+{
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    const int64_t period = m_context.metrics->RadiusInterval();
+    const int64_t bucket = now / period * period;
+    if (m_windowBucket == 0)
+        m_windowBucket = bucket;
+    if (bucket != m_windowBucket) {
+        std::map<int64_t, RadiusCounts> window = m_context.routerStats.TakeWindow();
+        if (!window.empty())
+            m_pendingRadius.emplace_back(m_windowBucket, std::move(window));
+        m_windowBucket = bucket;
+    }
+    if (now - m_lastSample >= m_context.metrics->ServerInterval()) {
+        m_lastSample = now;
+        ServerSample sample;
+        if (m_sampler.Sample(sample))
+            m_pendingServer.push_back(sample);
+    }
+    if (now - m_lastHistorySave >= 30) {
+        m_lastHistorySave = now;
+        FlushHistory();
+    }
+}
+
+void ExpiryMonitor::FlushHistory()
+{
+    if (!m_pendingRadius.empty()) {
+        MetricsRepository::RadiusBatch batch;
+        batch.swap(m_pendingRadius);
+        m_context.metrics->SaveRadiusBatch(batch, [](RepositoryResult<int64_t> &&) {});
+    }
+    if (!m_pendingServer.empty()) {
+        std::vector<ServerSample> samples;
+        samples.swap(m_pendingServer);
+        m_context.metrics->SaveServerBatch(samples, [](RepositoryResult<int64_t> &&) {});
+    }
+}
+
 void ExpiryMonitor::SaveHistory(int64_t now)
 {
     if (!m_context.metrics)
         return;
     std::map<int64_t, RadiusCounts> window = m_context.routerStats.TakeWindow();
     if (!window.empty()) {
-        const int64_t bucket = now / MetricsRepository::kBucketSeconds * MetricsRepository::kBucketSeconds;
-        m_context.metrics->SaveRadius(bucket, window, [](RepositoryResult<int64_t> &&) {});
+        const int64_t period = m_context.metrics->RadiusInterval();
+        m_pendingRadius.emplace_back(m_windowBucket ? m_windowBucket : now / period * period, std::move(window));
     }
     ServerSample sample;
     if (m_sampler.Sample(sample))
-        m_context.metrics->SaveServer(sample, [](RepositoryResult<int64_t> &&) {});
+        m_pendingServer.push_back(sample);
+    FlushHistory();
 }
 
 void ExpiryMonitor::Tick()
@@ -86,11 +134,6 @@ void ExpiryMonitor::Tick()
     if (now - m_lastFlush >= 30) {
         m_lastFlush = now;
         FlushStats();
-    }
-
-    if (now - m_lastHistory >= 60) {
-        m_lastHistory = now;
-        SaveHistory(now);
     }
 
     // the traffic of the members is saved every 10 minutes
