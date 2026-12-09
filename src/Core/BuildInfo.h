@@ -5,7 +5,7 @@
 
 #define MIKROBASE_VERSION_MAJOR 2
 #define MIKROBASE_VERSION_MINOR 0
-#define MIKROBASE_VERSION_PATCH 5
+#define MIKROBASE_VERSION_PATCH 7
 
 namespace mikrobase {
 
