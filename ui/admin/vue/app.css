@@ -80,7 +80,9 @@ tr.disabled > td a { color: #6c7293; }
 @media (max-width: 575.98px) { .compact-form .input-group .form-control { min-width: 0; padding-left: .5rem; padding-right: .25rem; } }
 
 /* ---- phones: tabs wrap with a gap, table actions stay in one row, buttons never overlap ---- */
-.nav-tabs { row-gap: .25rem; }
+.app-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.app-tabs .nav-item { flex: 0 0 auto; }
+.app-tabs .nav-link { white-space: nowrap; }
 .table td .btn + .btn { margin-left: 0; }
 @media (max-width: 575.98px) {
   .nav-tabs .nav-link { padding: .4rem .6rem; }

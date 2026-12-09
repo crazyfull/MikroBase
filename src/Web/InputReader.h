@@ -26,6 +26,8 @@ public:
     // length is counted in bytes
     std::string RequiredString(const std::string &key, size_t minLength, size_t maxLength);
     std::string OptionalString(const std::string &key, const std::string &fallback, size_t maxLength);
+    // Text of several lines (a PEM certificate or key): line breaks and tabs are allowed, other control characters are not.
+    std::string OptionalMultilineString(const std::string &key, const std::string &fallback, size_t maxLength);
     int64_t OptionalInt(const std::string &key, int64_t fallback, int64_t minimum, int64_t maximum);
     int64_t RequiredInt(const std::string &key, int64_t minimum, int64_t maximum);
     bool OptionalBool(const std::string &key, bool fallback);

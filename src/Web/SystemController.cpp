@@ -109,8 +109,8 @@ void SystemController::PutHttps(const std::shared_ptr<ApiCall> &call)
     const std::string mode = in.OptionalString("mode", target.tlsCert.empty() ? "selfsigned" : "custom", 16);
     const std::string certPath = in.OptionalString("certPath", target.tlsCert, 512);
     const std::string keyPath = in.OptionalString("keyPath", target.tlsKey, 512);
-    const std::string certPem = in.OptionalString("certPem", std::string(), 64 * 1024);
-    const std::string keyPem = in.OptionalString("keyPem", std::string(), 64 * 1024);
+    const std::string certPem = in.OptionalMultilineString("certPem", std::string(), 64 * 1024);
+    const std::string keyPem = in.OptionalMultilineString("keyPem", std::string(), 64 * 1024);
     int64_t port = in.OptionalInt("port", static_cast<int64_t>(target.httpsPort), 1, 65535);
     if (!in.Ok()) {
         call->Fail(400, in.Error());

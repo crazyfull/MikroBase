@@ -2,9 +2,11 @@
 
 namespace mikrobase {
 
-static bool HasControlCharacter(const std::string &text)
+static bool HasControlCharacter(const std::string &text, bool allowLineBreaks = false)
 {
     for (unsigned char c : text) {
+        if (allowLineBreaks && (c == '\n' || c == '\r' || c == '\t'))
+            continue;
         if (c < 0x20 || c == 0x7f)
             return true;
     }
@@ -32,6 +34,18 @@ std::string InputReader::OptionalString(const std::string &key, const std::strin
         return fallback;
     const JsonValue &value = m_body.Get(key);
     if (!value.IsString() || value.AsString().size() > maxLength || HasControlCharacter(value.AsString())) {
+        Fail("'" + key + "' must be text of at most " + std::to_string(maxLength) + " characters, without control characters");
+        return fallback;
+    }
+    return value.AsString();
+}
+
+std::string InputReader::OptionalMultilineString(const std::string &key, const std::string &fallback, size_t maxLength)
+{
+    if (!m_body.Has(key))
+        return fallback;
+    const JsonValue &value = m_body.Get(key);
+    if (!value.IsString() || value.AsString().size() > maxLength || HasControlCharacter(value.AsString(), true)) {
         Fail("'" + key + "' must be text of at most " + std::to_string(maxLength) + " characters, without control characters");
         return fallback;
     }
