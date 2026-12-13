@@ -11,15 +11,29 @@ void OwnerController::Register(ApiRouter &router)
     using Access = ApiRouter::Access;
 
     router.Get("/api/owners", Access::MainOwner, [this](const std::shared_ptr<ApiCall> &call) {
-        m_context.owners.List([call](RepositoryResult<std::vector<Owner>> &&result) {
+        m_context.owners.List([this, call](RepositoryResult<std::vector<Owner>> &&result) {
             if (!result.ok) {
                 ApiErrors::FromRepository(call, result.error);
                 return;
             }
-            JsonValue items = JsonValue::MakeArray();
-            for (const Owner &owner : result.value)
-                items.Push(ApiJson::FromOwner(owner));
-            call->Ok(std::move(items));
+            auto owners = std::make_shared<std::vector<Owner>>(std::move(result.value));
+            m_context.owners.ListSites([call, owners](RepositoryResult<std::vector<OwnerSite>> &&sites) {
+                if (!sites.ok) {
+                    ApiErrors::FromRepository(call, sites.error);
+                    return;
+                }
+                JsonValue items = JsonValue::MakeArray();
+                for (const Owner &owner : *owners) {
+                    JsonValue item = ApiJson::FromOwner(owner);
+                    std::vector<OwnerSite> own;
+                    for (const OwnerSite &site : sites.value)
+                        if (site.ownerId == owner.id)
+                            own.push_back(site);
+                    item.Set("sites", ApiJson::SitesOf(own).Get("sites"));
+                    items.Push(std::move(item));
+                }
+                call->Ok(std::move(items));
+            });
         });
     });
 
@@ -261,7 +275,7 @@ void OwnerController::Register(ApiRouter &router)
 
 void OwnerController::GetSites(const std::shared_ptr<ApiCall> &call, int64_t ownerId)
 {
-    m_context.owners.FindById(ownerId, [call](RepositoryResult<std::optional<Owner>> &&found) {
+    m_context.owners.FindById(ownerId, [this, call, ownerId](RepositoryResult<std::optional<Owner>> &&found) {
         if (!found.ok) {
             ApiErrors::FromRepository(call, found.error);
             return;
@@ -270,45 +284,103 @@ void OwnerController::GetSites(const std::shared_ptr<ApiCall> &call, int64_t own
             call->Fail(404, "No such owner");
             return;
         }
-        call->Ok(ApiJson::SitesOf(*found.value));
+        m_context.owners.ListSites([call, ownerId](RepositoryResult<std::vector<OwnerSite>> &&sites) {
+            if (!sites.ok) {
+                ApiErrors::FromRepository(call, sites.error);
+                return;
+            }
+            std::vector<OwnerSite> own;
+            for (const OwnerSite &site : sites.value)
+                if (site.ownerId == ownerId)
+                    own.push_back(site);
+            call->Ok(ApiJson::SitesOf(own));
+        });
     });
 }
 
+// Body: {"sites": [{"kind": "panel"|"portal", "host": "...", "path": "..."}]} - the whole list of the owner is replaced
+// (an empty list = the default addresses). The old four fields panelHost / panelPath / portalHost / portalPath are
+// still accepted and mean one panel and one portal address.
 void OwnerController::PutSites(const std::shared_ptr<ApiCall> &call, int64_t ownerId)
 {
-    InputReader in(call->body);
-    const std::string panelHost = in.OptionalString("panelHost", std::string(), 253);
-    const std::string panelPath = in.OptionalString("panelPath", std::string(), 100);
-    const std::string portalHost = in.OptionalString("portalHost", std::string(), 253);
-    const std::string portalPath = in.OptionalString("portalPath", std::string(), 100);
-    if (!in.Ok()) {
-        call->Fail(400, in.Error());
-        return;
-    }
+    constexpr size_t kMaxSites = 30;
+    std::vector<OwnerSite> wanted;
     std::string error;
-    const std::string ph = SiteTable::NormalizeHost(panelHost, error);
-    const std::string pp = error.empty() ? SiteTable::NormalizePath(panelPath, error) : error;
-    const std::string uh = error.empty() ? SiteTable::NormalizeHost(portalHost, error) : error;
-    const std::string up = error.empty() ? SiteTable::NormalizePath(portalPath, error) : error;
+
+    auto add = [&](const std::string &kind, const std::string &host, const std::string &path) {
+        if (!error.empty())
+            return;
+        OwnerSite site;
+        site.ownerId = ownerId;
+        site.kind = kind;
+        site.host = SiteTable::NormalizeHost(host, error);
+        if (error.empty())
+            site.path = SiteTable::NormalizePath(path, error);
+        if (error.empty() && (!site.host.empty() || !site.path.empty()))
+            wanted.push_back(std::move(site));
+    };
+
+    const JsonValue *list = call->body.Has("sites") ? &call->body.Get("sites") : nullptr;
+    if (list) {
+        if (!list->IsArray() || list->Size() > kMaxSites) {
+            call->Fail(400, "'sites' must be a list of at most 30 addresses");
+            return;
+        }
+        for (size_t i = 0; i < list->Size() && error.empty(); ++i) {
+            const JsonValue &item = list->At(i);
+            InputReader in(item);
+            const std::string kind = in.RequiredString("kind", 1, 10);
+            const std::string host = in.OptionalString("host", std::string(), 253);
+            const std::string path = in.OptionalString("path", std::string(), 100);
+            if (!in.Ok()) {
+                call->Fail(400, in.Error());
+                return;
+            }
+            if (kind != "panel" && kind != "portal") {
+                call->Fail(400, "'kind' must be 'panel' or 'portal'");
+                return;
+            }
+            add(kind, host, path);
+        }
+    } else {
+        InputReader in(call->body);
+        const std::string panelHost = in.OptionalString("panelHost", std::string(), 253);
+        const std::string panelPath = in.OptionalString("panelPath", std::string(), 100);
+        const std::string portalHost = in.OptionalString("portalHost", std::string(), 253);
+        const std::string portalPath = in.OptionalString("portalPath", std::string(), 100);
+        if (!in.Ok()) {
+            call->Fail(400, in.Error());
+            return;
+        }
+        add("panel", panelHost, panelPath);
+        add("portal", portalHost, portalPath);
+    }
     if (!error.empty()) {
         call->Fail(400, error);
         return;
     }
-    error = m_context.sites.Check(ownerId, ph, pp, uh, up);
+    error = m_context.sites.Check(ownerId, wanted);
     if (!error.empty()) {
         call->Fail(409, error);
         return;
     }
-    m_context.owners.UpdateSites(ownerId, ph, pp, uh, up, [this, call](RepositoryResult<int64_t> &&result) {
-        if (!result.ok) {
-            ApiErrors::FromRepository(call, result.error);
+    m_context.owners.FindById(ownerId, [this, call, ownerId, wanted](RepositoryResult<std::optional<Owner>> &&found) {
+        if (!found.ok) {
+            ApiErrors::FromRepository(call, found.error);
             return;
         }
-        if (result.value == 0) {
+        if (!found.value) {
             call->Fail(404, "No such owner");
             return;
         }
-        m_context.RefreshSites([call] { call->Ok(); });
+        m_context.owners.ReplaceSites(ownerId, wanted, [this, call](RepositoryResult<int64_t> &&result) {
+            if (!result.ok) {
+                // the unique key of the table: another request took the address in the meantime
+                ApiErrors::FromRepository(call, result.error, "This address is already used by another owner");
+                return;
+            }
+            m_context.RefreshSites([call] { call->Ok(); });
+        });
     });
 }
 

@@ -17,7 +17,7 @@ class ApiJson
 {
 public:
     static JsonValue FromOwner(const Owner &owner);
-    static JsonValue SitesOf(const Owner &owner);                        // never contains the password hash
+    static JsonValue SitesOf(const std::vector<OwnerSite> &sites);   // {"sites": [{kind, host, path}]}                        // never contains the password hash
     static JsonValue FromTraffic(const TrafficPeriod &period, int64_t now);
     static JsonValue FromUser(const User &user);
     // "rateUpload" / "rateDownload" taken from a MikroTik rate limit text

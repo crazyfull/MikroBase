@@ -12,7 +12,7 @@ namespace mikrobase {
 //   PUT    /api/owners/:id            {name, enable}
 //   POST   /api/owners/:id/password   {newPassword}
 //   DELETE /api/owners/:id
-//   GET/PUT /api/me/sites, /api/owners/:id/sites   {panelHost, panelPath, portalHost, portalPath}
+//   GET/PUT /api/me/sites, /api/owners/:id/sites   {sites: [{kind: panel|portal, host, path}]}  (the old four fields still work)
 class OwnerController
 {
 public:

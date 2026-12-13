@@ -63,6 +63,15 @@ void ApiCall::Fail(int status, const std::string &message)
     Send(status, reply.Dump());
 }
 
+void ApiCall::Fail(int status, const std::string &message, const std::string &code)
+{
+    JsonValue reply = JsonValue::MakeObject();
+    reply.Set("ok", false);
+    reply.Set("error", message);
+    reply.Set("code", code);
+    Send(status, reply.Dump());
+}
+
 void ApiCall::SetSessionCookie(const std::string &value, int maxAgeSeconds)
 {
     m_setCookie = true;

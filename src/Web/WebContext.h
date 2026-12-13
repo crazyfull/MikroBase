@@ -20,6 +20,7 @@ namespace mikrobase {
 
 class CloudService;
 class MetricsRepository;
+class VpnRepository;
 
 // What the controllers of both panels share.
 struct WebContext
@@ -33,6 +34,7 @@ struct WebContext
     SettingsRepository &settings;
     RadiusService *radius;          // may be null (tests of the web part alone)
 
+    VpnRepository *vpn = nullptr;       // what the VPN app receives; null in tests of the web part alone
     MetricsRepository *metrics = nullptr;   // the history behind the graphs of the dashboard
     CloudService *cloud = nullptr;      // backups to the cloud; null in tests of the web part alone
     SystemControl *system = nullptr;    // the process itself (database switch); null in tests of the web part alone
@@ -51,7 +53,7 @@ struct WebContext
     // Reads the addresses of all owners again (after any change of an owner). Thread safe.
     void RefreshSites(std::function<void()> done = std::function<void()>())
     {
-        owners.List([this, done](RepositoryResult<std::vector<Owner>> &&result) {
+        owners.ListSites([this, done](RepositoryResult<std::vector<OwnerSite>> &&result) {
             if (result.ok)
                 sites.Rebuild(result.value);
             if (done)

@@ -91,6 +91,19 @@ export const settingsApi = {
   restart: () => http.post('api/system/restart'),
 }
 
+// ---------- VPN app: settings, server entries, notices ----------
+export const vpnApi = {
+  all: () => http.get('api/vpn'),
+  saveSettings: (body) => http.put('api/vpn/settings', body),
+  createConfig: (body) => http.post('api/vpn/configs', body),
+  updateConfig: (id, body) => http.put(`api/vpn/configs/${id}`, body),
+  removeConfig: (id) => http.del(`api/vpn/configs/${id}`),
+  orderConfigs: (ids) => http.put('api/vpn/configs/order', { ids }),
+  createNotice: (body) => http.post('api/vpn/notices', body),
+  updateNotice: (id, body) => http.put(`api/vpn/notices/${id}`, body),
+  removeNotice: (id) => http.del(`api/vpn/notices/${id}`),
+}
+
 // ---------- cloud backups (Google Drive) ----------
 export const cloudApi = {
   status: () => http.get('api/cloud/status'),

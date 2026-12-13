@@ -89,3 +89,12 @@ tr.disabled > td a { color: #6c7293; }
   .table-responsive td, .table-responsive th { white-space: nowrap; }
   .table-responsive td, .table-responsive th { padding-left: .5rem; padding-right: .5rem; }
 }
+
+/* the preview of a VPN notice */
+.notice-preview { min-height: 3rem; }
+.notice-preview p { margin-bottom: .5rem; }
+.notice-preview h4, .notice-preview h5, .notice-preview h6 { margin: .25rem 0 .5rem; }
+.notice-preview blockquote { margin: 0 0 .5rem; padding-left: .75rem; border-left: 3px solid var(--bs-secondary, #888); opacity: .85; }
+.notice-preview code { background: rgba(127, 127, 127, .2); padding: 0 .25rem; border-radius: 3px; }
+
+.site-row { padding: .5rem .6rem; border: 1px solid rgba(128, 128, 128, .25); border-radius: .4rem; }

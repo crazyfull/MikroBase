@@ -39,12 +39,12 @@ public:
 
     static constexpr const char *DefaultPortalPath = "/portal";
 
-    // Replaces all entries with the addresses of these owners (enabled or not: a disabled owner cannot sign in anyway).
-    void Rebuild(const std::vector<Owner> &owners);
+    // Replaces all entries with the addresses of the owners (enabled or not: a disabled owner cannot sign in anyway).
+    void Rebuild(const std::vector<OwnerSite> &sites);
 
-    // Checks the four values for this owner against the entries of the other owners. Returns the error or "".
-    std::string Check(int64_t ownerId, const std::string &panelHost, const std::string &panelPath,
-                      const std::string &portalHost, const std::string &portalPath) const;
+    // Checks the (normalized) addresses wanted for this owner: no default address, no duplicate inside the list and
+    // nothing used by another owner. Returns the error or "".
+    std::string Check(int64_t ownerId, const std::vector<OwnerSite> &wanted) const;
 
     // host: already lower case without port. urlPath starts with '/'.
     Match Resolve(const std::string &host, const std::string &urlPath) const;

@@ -7,6 +7,7 @@
 #include <string>
 #include <unistd.h>
 
+#include "Core/BinaryText.h"
 #include "Database/Database.h"
 #include "Models/Profile.h"
 #include "Repositories/MetricsRepository.h"
@@ -17,6 +18,7 @@
 #include "Repositories/SettingsRepository.h"
 #include "Repositories/UserProfileRepository.h"
 #include "Repositories/UserRepository.h"
+#include "Repositories/VpnRepository.h"
 #include "Schema/DatabaseSeeder.h"
 #include "Schema/SchemaMigrator.h"
 #include "Schema/SettingKeys.h"
@@ -60,9 +62,9 @@ static void TestSchema(Database &db)
     std::string error;
     const bool migrated = migrator.Migrate(error);
     Check(migrated, "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 7, "schema version is 7");
+    Check(migrator.CurrentVersion(error) == 9, "schema version is 9");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 7, "schema version is still 7");
+    Check(migrator.CurrentVersion(error) == 9, "schema version is still 9");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -501,6 +503,120 @@ static void TestMetrics(Database &db, int64_t ownerA, int64_t ownerB)
     Check(left.At(0, "s").AsInt64() == 1 && left.At(0, "r").AsInt64() == 4, "prune removes only the history older than the retention");
 }
 
+static void TestBinaryText()
+{
+    g_label = "binary text";
+    const std::string raw("GET / HTTP/1.1\r\n\x00\xff\x10", 21);
+    std::string back;
+    Check(BinaryText::FromBase64(BinaryText::ToBase64(raw), back) && back == raw, "base64 round trip keeps every byte");
+    Check(!BinaryText::FromBase64("not base64!", back) && !BinaryText::FromBase64("QUJD=", back), "invalid base64 is refused");
+    Check(BinaryText::FromHex(BinaryText::ToHex(raw), back) && back == raw && BinaryText::FromHex("47 45-54:0a", back) && back == "GET\n",
+          "hex round trip, separators are ignored");
+    std::string error;
+    Check(BinaryText::Unescape(BinaryText::Escape(raw), back, error) && back == raw, "escaped text round trip: " + error);
+    Check(BinaryText::Escape("abc") == "abc" && BinaryText::Escape("a\r\n") == "a\\r\\n", "plain text stays readable");
+    Check(BinaryText::Unescape("A\\x42\\0", back, error) && back == std::string("AB\0", 3), "\\xHH and \\0 are understood");
+    Check(!BinaryText::Unescape("\\xZZ", back, error), "a bad escape is refused");
+}
+
+static void TestOwnerSites(Database &db, int64_t ownerA, int64_t ownerB)
+{
+    g_label = "owner sites";
+    OwnerRepository owners(db);
+    std::vector<OwnerSite> list(3);
+    list[0].kind = "panel"; list[0].host = "a.test"; list[0].path = "/manage";
+    list[1].kind = "portal"; list[1].host = "a.test";
+    list[2].kind = "portal"; list[2].host = "old-a.test";
+    Check(Await<int64_t>([&](auto cb) { owners.ReplaceSites(ownerA, list, cb); }).value == 3, "several addresses of one owner are stored");
+    auto all = Await<std::vector<OwnerSite>>([&](auto cb) { owners.ListSites(cb); });
+    Check(all.ok && all.value.size() == 3 && all.value[0].ownerId == ownerA, "they are listed: " + all.error);
+    std::vector<OwnerSite> clash(1);
+    clash[0].kind = "portal"; clash[0].host = "a.test";
+    auto taken = Await<int64_t>([&](auto cb) { owners.ReplaceSites(ownerB, clash, cb); });
+    Check(!taken.ok, "an address of another owner is refused by the database");
+    list.pop_back();
+    Await<int64_t>([&](auto cb) { owners.ReplaceSites(ownerA, list, cb); });
+    all = Await<std::vector<OwnerSite>>([&](auto cb) { owners.ListSites(cb); });
+    Check(all.ok && all.value.size() == 2, "the list is replaced as a whole");
+    Await<int64_t>([&](auto cb) { owners.ReplaceSites(ownerA, {}, cb); });
+    all = Await<std::vector<OwnerSite>>([&](auto cb) { owners.ListSites(cb); });
+    Check(all.ok && all.value.empty(), "an empty list means the default addresses");
+}
+
+static void TestVpn(Database &db, int64_t ownerA, int64_t ownerB)
+{
+    g_label = "vpn";
+    VpnRepository vpn(db);
+    UserRepository users(db);
+
+    auto def = Await<VpnSettings>([&](auto cb) { vpn.GetSettings(ownerA, cb); });
+    Check(def.ok && def.value.dns.empty() && def.value.refreshMinutes == 30, "defaults before anything is saved");
+    VpnSettings st; st.ownerId = ownerA; st.dns = "1.1.1.1"; st.refreshMinutes = 15; st.updatedAt = 100;
+    Await<int64_t>([&](auto cb) { vpn.SaveSettings(st, cb); });
+    st.dns = "9.9.9.9";
+    Await<int64_t>([&](auto cb) { vpn.SaveSettings(st, cb); });
+    auto got = Await<VpnSettings>([&](auto cb) { vpn.GetSettings(ownerA, cb); });
+    Check(got.ok && got.value.dns == "9.9.9.9" && got.value.refreshMinutes == 15, "settings are saved and replaced");
+    Check(Await<VpnSettings>([&](auto cb) { vpn.GetSettings(ownerB, cb); }).value.dns.empty(), "settings belong to one owner");
+
+    VpnConfig c;
+    c.ownerId = ownerA; c.name = "DE-1"; c.host = "de.example.com"; c.port = 443; c.country = "DE";
+    c.protocols = {"tcp", "tls"}; c.sni = "cdn.example.com"; c.header = std::string("\x16\x03\x01\x00\xff GET\r\n", 12);
+    c.udpOverTcp = true; c.minTunnels = 2; c.maxTunnels = 8;
+    auto id1 = Await<int64_t>([&](auto cb) { vpn.CreateConfig(c, cb); });
+    c.name = "NL-1"; c.header.clear(); c.enable = false;
+    auto id2 = Await<int64_t>([&](auto cb) { vpn.CreateConfig(c, cb); });
+    Check(id1.ok && id2.ok && id2.value > id1.value, "configs are created: " + id1.error);
+    auto f = Await<std::optional<VpnConfig>>([&](auto cb) { vpn.FindConfig(ownerA, id1.value, cb); });
+    Check(f.ok && f.value && f.value->header.size() == 12 && f.value->header[4] == '\xff' && f.value->protocols.size() == 2 &&
+              f.value->sni == "cdn.example.com" && f.value->udpOverTcp && f.value->maxTunnels == 8, "a binary header comes back byte for byte");
+    Check(!Await<std::optional<VpnConfig>>([&](auto cb) { vpn.FindConfig(ownerB, id1.value, cb); }).value, "another owner cannot see it");
+    auto enabled = Await<std::vector<VpnConfig>>([&](auto cb) { vpn.ListConfigs(ownerA, true, cb); });
+    auto every = Await<std::vector<VpnConfig>>([&](auto cb) { vpn.ListConfigs(ownerA, false, cb); });
+    Check(enabled.value.size() == 1 && every.value.size() == 2 && every.value[0].sortOrder < every.value[1].sortOrder, "enabled filter and order");
+    Await<int64_t>([&](auto cb) { vpn.SetConfigOrder(ownerA, {id2.value, id1.value}, cb); });
+    every = Await<std::vector<VpnConfig>>([&](auto cb) { vpn.ListConfigs(ownerA, false, cb); });
+    Check(every.value.size() == 2 && every.value[0].id == id2.value, "the order can be changed");
+    VpnConfig edited = *f.value; edited.name = "DE-2"; edited.header = "X";
+    Await<int64_t>([&](auto cb) { vpn.UpdateConfig(edited, cb); });
+    f = Await<std::optional<VpnConfig>>([&](auto cb) { vpn.FindConfig(ownerA, id1.value, cb); });
+    Check(f.value && f.value->name == "DE-2" && f.value->header == "X", "a config is updated");
+    Check(Await<int64_t>([&](auto cb) { vpn.DeleteConfig(ownerB, id1.value, cb); }).value == 0, "another owner cannot delete it");
+    Check(Await<int64_t>([&](auto cb) { vpn.DeleteConfig(ownerA, id2.value, cb); }).value == 1, "the owner deletes it");
+
+    // notices and the views of one user
+    User u; u.ownerId = ownerA; u.username = "vpnuser"; u.password = "p";
+    const int64_t userId = Await<int64_t>([&](auto cb) { users.Create(u, cb); }).value;
+    VpnNotice n; n.ownerId = ownerA; n.title = "Hello"; n.body = "**hi**"; n.maxViews = 2;
+    const int64_t nid = Await<int64_t>([&](auto cb) { vpn.CreateNotice(n, cb); }).value;
+    VpnNotice forever = n; forever.title = "Always"; forever.maxViews = 0;
+    Await<int64_t>([&](auto cb) { vpn.CreateNotice(forever, cb); });
+    VpnNotice off = n; off.title = "Off"; off.enable = false;
+    Await<int64_t>([&](auto cb) { vpn.CreateNotice(off, cb); });
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    auto shown = Await<std::vector<VpnNotice>>([&](auto cb) { vpn.ListNoticesFor(ownerA, userId, now, cb); });
+    Check(shown.ok && shown.value.size() == 2, "a disabled notice is not shown: " + shown.error);
+    Await<int64_t>([&](auto cb) { vpn.MarkNoticesSeen(ownerA, userId, {nid}, cb); });
+    Await<int64_t>([&](auto cb) { vpn.MarkNoticesSeen(ownerA, userId, {nid}, cb); });
+    shown = Await<std::vector<VpnNotice>>([&](auto cb) { vpn.ListNoticesFor(ownerA, userId, now, cb); });
+    Check(shown.value.size() == 1 && shown.value[0].title == "Always", "after maxViews it is not shown again");
+    Check(Await<int64_t>([&](auto cb) { vpn.MarkNoticesSeen(ownerB, userId, {nid}, cb); }).value == 0, "another owner cannot count views of this notice");
+    auto viewers = Await<std::vector<std::pair<int64_t, int64_t>>>([&](auto cb) { vpn.CountNoticeViewers(ownerA, cb); });
+    Check(viewers.ok && viewers.value.size() == 1 && viewers.value[0].first == nid && viewers.value[0].second == 1, "viewers are counted");
+    VpnNotice again; again.id = nid; again.ownerId = ownerA; again.title = "Hello"; again.body = "changed"; again.maxViews = 2;
+    Await<int64_t>([&](auto cb) { vpn.UpdateNotice(again, true, cb); });
+    shown = Await<std::vector<VpnNotice>>([&](auto cb) { vpn.ListNoticesFor(ownerA, userId, now, cb); });
+    Check(shown.value.size() == 2, "a changed notice is shown again (views reset)");
+    VpnNotice later = again; later.startsAt = now + 3600;
+    Await<int64_t>([&](auto cb) { vpn.UpdateNotice(later, false, cb); });
+    shown = Await<std::vector<VpnNotice>>([&](auto cb) { vpn.ListNoticesFor(ownerA, userId, now, cb); });
+    Check(shown.value.size() == 1, "a notice waits for its start time");
+    Check(Await<int64_t>([&](auto cb) { vpn.DeleteNotice(ownerA, nid, cb); }).value == 1, "a notice is deleted");
+    Await<int64_t>([&](auto cb) { vpn.DeleteNotice(ownerA, nid + 1, cb); });
+    Await<int64_t>([&](auto cb) { vpn.DeleteNotice(ownerA, nid + 2, cb); });
+    Check(Await<int64_t>([&](auto cb) { users.Delete(ownerA, userId, cb); }).ok, "the test user is removed again");
+}
+
 static void RunAll(Database &db)
 {
     TestSchema(db);
@@ -508,6 +624,9 @@ static void RunAll(Database &db)
     const int64_t sellerId = TestOwners(db, mainOwnerId);
     TestRouters(db, sellerId, mainOwnerId);
     TestMetrics(db, sellerId, mainOwnerId);        // before the users test: it deletes the seller
+    TestBinaryText();
+    TestOwnerSites(db, sellerId, mainOwnerId);
+    TestVpn(db, sellerId, mainOwnerId);
     TestUsersProfilesAndSessions(db, sellerId, mainOwnerId);
 }
 
@@ -549,10 +668,10 @@ int main()
         Check(opened, "open database: " + error);
         if (opened) {
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS vpn_notice_views, vpn_notices, vpn_configs, vpn_settings, owner_sites, server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
             RunAll(db);
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS vpn_notice_views, vpn_notices, vpn_configs, vpn_settings, owner_sites, server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
         }
         db.Close();
     } else {

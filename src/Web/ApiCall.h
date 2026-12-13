@@ -42,6 +42,8 @@ public:
     // ---- the answer
     void Ok(JsonValue data = JsonValue(), int status = 200);
     void Fail(int status, const std::string &message);
+    // The same with a fixed word for programs (the VPN app): {"ok":false,"error":"...","code":"invalid_credentials"}
+    void Fail(int status, const std::string &message, const std::string &code);
 
     // The session cookie the answer sets (maxAgeSeconds 0 with an empty value removes it).
     void SetSessionCookie(const std::string &value, int maxAgeSeconds);

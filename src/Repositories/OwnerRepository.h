@@ -45,8 +45,10 @@ public:
     void Update(int64_t id, const std::string &name, bool enable, RepositoryCallback<int64_t> callback);
     // The addresses of the owner's panels (already normalized and checked by SiteTable).
     void SetCleanDays(int64_t id, int64_t days, RepositoryCallback<int64_t> callback);
-    void UpdateSites(int64_t id, const std::string &panelHost, const std::string &panelPath, const std::string &portalHost,
-                     const std::string &portalPath, RepositoryCallback<int64_t> callback);
+    // The panel / portal addresses of all owners, and the replacement of the whole list of one owner (empty = defaults).
+    // The callback value of ReplaceSites is the number of addresses stored.
+    void ListSites(RepositoryCallback<std::vector<OwnerSite>> callback);
+    void ReplaceSites(int64_t ownerId, const std::vector<OwnerSite> &sites, RepositoryCallback<int64_t> callback);
     void ChangePassword(int64_t id, const std::string &newPassword, RepositoryCallback<int64_t> callback);
 
     // The main owner is never deleted (0 rows changed). Everything the owner has is deleted with it.

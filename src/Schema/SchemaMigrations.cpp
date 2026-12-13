@@ -106,6 +106,25 @@ ALTER TABLE owners ADD COLUMN portal_host TEXT NOT NULL DEFAULT '';
 ALTER TABLE owners ADD COLUMN portal_path TEXT NOT NULL DEFAULT '';
 )SQL";
 
+// An owner may have several domains for its panel and portal (a domain can change, the old ones must keep working).
+// The four columns of migration 2 stay in the table but are not used any more.
+static const char *OwnerSiteListSchema = R"SQL(
+CREATE TABLE owner_sites (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    host TEXT NOT NULL DEFAULT '',
+    path TEXT NOT NULL DEFAULT '',
+    created_at BIGINT NOT NULL DEFAULT 0,
+    UNIQUE (host, path)
+);
+CREATE INDEX idx_owner_sites_owner ON owner_sites(owner_id);
+INSERT INTO owner_sites(owner_id, kind, host, path, created_at)
+    SELECT id, 'panel', panel_host, panel_path, created_at FROM owners WHERE panel_host <> '' OR panel_path <> '';
+INSERT INTO owner_sites(owner_id, kind, host, path, created_at)
+    SELECT id, 'portal', portal_host, portal_path, created_at FROM owners WHERE portal_host <> '' OR portal_path <> '';
+)SQL";
+
 // Customer contact data, traffic of both directions together, totals per user, statistics per router.
 static const char *UserDataSchema = R"SQL(
 ALTER TABLE users RENAME COLUMN comment TO description;
@@ -199,6 +218,57 @@ CREATE TABLE server_stats (
 );
 )SQL";
 
+// What the VPN app receives from a member: general settings (one row per owner), server entries (configs), notices and how
+// often a user has seen a notice. The header (handshake bytes) is stored as base64 text, so it can hold binary.
+static const char *VpnSchema = R"SQL(
+CREATE TABLE IF NOT EXISTS vpn_settings (
+    owner_id BIGINT NOT NULL PRIMARY KEY REFERENCES owners(id) ON DELETE CASCADE,
+    dns TEXT NOT NULL DEFAULT '',
+    refresh_minutes INTEGER NOT NULL DEFAULT 30,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS vpn_configs (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    country TEXT NOT NULL DEFAULT '',
+    protocols TEXT NOT NULL DEFAULT 'tcp',
+    sni TEXT NOT NULL DEFAULT '',
+    header TEXT NOT NULL DEFAULT '',
+    udp_over_tcp INTEGER NOT NULL DEFAULT 0,
+    min_tunnels INTEGER NOT NULL DEFAULT 1,
+    max_tunnels INTEGER NOT NULL DEFAULT 4,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    enable INTEGER NOT NULL DEFAULT 1,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_vpn_configs_owner ON vpn_configs(owner_id, sort_order);
+CREATE TABLE IF NOT EXISTS vpn_notices (
+    id {PK},
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'auto',
+    max_views INTEGER NOT NULL DEFAULT 0,
+    enable INTEGER NOT NULL DEFAULT 1,
+    starts_at BIGINT NOT NULL DEFAULT 0,
+    ends_at BIGINT NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_vpn_notices_owner ON vpn_notices(owner_id);
+CREATE TABLE IF NOT EXISTS vpn_notice_views (
+    notice_id BIGINT NOT NULL REFERENCES vpn_notices(id) ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    views INTEGER NOT NULL DEFAULT 0,
+    last_at BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (notice_id, user_id)
+);
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
@@ -209,6 +279,8 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {5, "traffic per member", MemberTrafficSchema},
         {6, "cloud backup history", CloudLogSchema},
         {7, "radius and server statistics history", StatsHistorySchema},
+        {8, "vpn app: settings, configs, notices", VpnSchema},
+        {9, "several panel / portal addresses per owner", OwnerSiteListSchema},
     };
     return migrations;
 }

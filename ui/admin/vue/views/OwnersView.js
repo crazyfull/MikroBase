@@ -3,13 +3,14 @@ import PageHeader from '../components/ui/PageHeader.js'
 import AppModal from '../components/ui/AppModal.js'
 import BaseButton from '../components/ui/BaseButton.js'
 import SwitchToggle from '../components/ui/SwitchToggle.js'
+import SiteListEditor from '../components/ui/SiteListEditor.js'
 import { ownersApi } from '../api/index.js'
 import { useConfirm } from '../composables/useConfirm.js'
 import { useNotify, errorMessage } from '../composables/useNotify.js'
 
 export default {
   name: 'OwnersView',
-  components: { PageHeader, AppModal, BaseButton, SwitchToggle },
+  components: { PageHeader, AppModal, BaseButton, SwitchToggle, SiteListEditor },
   setup() {
     const notify = useNotify()
     const { confirm } = useConfirm()
@@ -17,14 +18,14 @@ export default {
     const modal = ref('') // create | edit | password | sites
     const target = ref(null)
     const saving = ref(false)
-    const form = reactive({ username: '', name: '', password: '', enable: true, panelHost: '', panelPath: '', portalHost: '', portalPath: '' })
+    const form = reactive({ username: '', name: '', password: '', enable: true, sites: [] })
 
     async function load() {
       try { owners.value = await ownersApi.list() } catch (e) { notify.error(errorMessage(e)) }
     }
     function open(kind, o = null) {
       target.value = o
-      Object.assign(form, { username: '', name: o?.name ?? '', password: '', enable: o?.enable ?? true, panelHost: o?.panelHost ?? '', panelPath: o?.panelPath ?? '', portalHost: o?.portalHost ?? '', portalPath: o?.portalPath ?? '' })
+      Object.assign(form, { username: '', name: o?.name ?? '', password: '', enable: o?.enable ?? true, sites: (o?.sites ?? []).map((s) => ({ ...s })) })
       modal.value = kind
     }
     async function save() {
@@ -34,7 +35,7 @@ export default {
         if (modal.value === 'create') await ownersApi.create({ username: form.username.trim(), name: form.name.trim() || form.username.trim(), password: form.password })
         else if (modal.value === 'edit') await ownersApi.update(o.id, { name: form.name.trim(), enable: o.isMain ? true : form.enable })
         else if (modal.value === 'password') await ownersApi.setPassword(o.id, form.password)
-        else await ownersApi.saveSites(o.id, { panelHost: form.panelHost, panelPath: form.panelPath, portalHost: form.portalHost, portalPath: form.portalPath })
+        else await ownersApi.saveSites(o.id, { sites: form.sites.map((s) => ({ kind: s.kind, host: s.host.trim(), path: s.path.trim() })).filter((s) => s.host || s.path) })
         notify.success('Saved.')
         modal.value = ''
         await load()
@@ -48,7 +49,10 @@ export default {
       if (!(await confirm({ title: 'Permanently delete member', message: `Delete "${o.username}" with ALL its users, profiles and routers?`, confirmText: 'Delete', variant: 'danger' }))) return
       try { await ownersApi.remove(o.id); notify.success(`The member ${o.username} was deleted.`); await load() } catch (e) { notify.error(errorMessage(e)) }
     }
-    const addr = (host, path) => (host || path ? (host || location.hostname) + (path || '') + '/' : '—')
+    const addr = (o, kind) => {
+      const list = (o.sites ?? []).filter((s) => s.kind === kind).map((s) => (s.host || location.hostname) + (s.path || '') + '/')
+      return list.length ? list.join(', ') : '—'
+    }
     onMounted(load)
     return { owners, modal, target, saving, form, open, save, remove, addr }
   },
@@ -63,7 +67,7 @@ export default {
             <td>{{ o.username }}</td>
             <td>{{ o.name }}</td>
             <td><span v-if="o.isMain" class="fw-bold"><i class="fa fa-star me-1"></i>Owner</span><span v-else>Member</span></td>
-            <td>{{ addr(o.panelHost, o.panelPath) }}</td><td>{{ addr(o.portalHost, o.portalPath) }}</td>
+            <td>{{ addr(o, 'panel') }}</td><td>{{ addr(o, 'portal') }}</td>
             <td class="text-center"><a class="fa fa-lg fa-globe cursor-pointer" title="Addresses" @click="open('sites', o)"></a></td>
             <td class="text-center"><a class="fa fa-lg fa-key cursor-pointer" title="Password" @click="open('password', o)"></a></td>
             <td class="text-center"><a class="fa fa-lg fa-edit cursor-pointer" title="Edit" @click="open('edit', o)"></a></td>
@@ -89,12 +93,7 @@ export default {
         <div class="form-group"><label>Password (min 6)</label><input v-model="form.password" type="password" class="form-control" autocomplete="new-password" /></div>
       </template>
       <template v-else-if="modal === 'sites'">
-        <h6>Member panel</h6>
-        <div class="form-group"><label>Domain or sub-domain</label><input v-model="form.panelHost" class="form-control" placeholder="panel.myshop.com" /></div>
-        <div class="form-group"><label>Path</label><input v-model="form.panelPath" class="form-control" placeholder="/manage" /></div>
-        <h6 class="mt-3">User portal</h6>
-        <div class="form-group"><label>Domain or sub-domain</label><input v-model="form.portalHost" class="form-control" placeholder="my.myshop.com" /></div>
-        <div class="form-group"><label>Path</label><input v-model="form.portalPath" class="form-control" placeholder="/account" /></div>
+        <SiteListEditor v-model="form.sites" />
       </template>
       <button type="submit" hidden></button>
     </form>

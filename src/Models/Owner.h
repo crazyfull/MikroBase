@@ -18,15 +18,20 @@ struct Owner
     bool defaultPassword = false;    // still the password set by the installer: the panel suggests changing it
     int64_t createdAt = 0;           // unix seconds
 
-    // Addresses of this owner's panels (normalized, see SiteTable): host "" = any host, path "" = the root.
-    // Both empty = the owner uses the default panel / portal of the server.
-    std::string panelHost;
-    std::string panelPath;
-    std::string portalHost;
-    std::string portalPath;
-
     // Expired users (no active / unused profile) are deleted this many days after their last profile ended; 0 = never.
     int64_t cleanDays = 0;
+};
+
+// One address of an owner's panel or user portal (normalized, see SiteTable): host "" = any host, path "" = the root.
+// An owner may have several addresses (a domain can change, the old ones keep working). No address at all = the owner
+// uses the default panel / portal of the server.
+struct OwnerSite
+{
+    int64_t id = 0;
+    int64_t ownerId = 0;
+    std::string kind;       // "panel" or "portal"
+    std::string host;
+    std::string path;
 };
 
 } // namespace mikrobase

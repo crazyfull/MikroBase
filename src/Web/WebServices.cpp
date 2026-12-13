@@ -32,6 +32,13 @@ WebServices::WebServices(WebContext &context, const WebApp::Options &options)
     m_system.Register(panel);
     m_cloud.Register(panel);
     m_portalController.Register(m_app.PortalRouter());
+    if (context.vpn) {
+        m_vpn = std::make_unique<VpnController>(context, *context.vpn);
+        m_vpn->Register(panel);
+        m_vpnClient = std::make_unique<VpnClientController>(context, *context.vpn);
+        m_vpnClient->Register(panel);
+        m_vpnClient->Register(m_app.PortalRouter());
+    }
 }
 
 } // namespace mikrobase

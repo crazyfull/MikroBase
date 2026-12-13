@@ -48,21 +48,21 @@ int64_t CurrentSchemaVersion()
     return newest;
 }
 
-// Only the owner columns that describe the panel are restored; the login (username, password, enable) stays.
+// Only the owner columns that describe the panel are restored; the login (username, password, enable) and the
+// addresses of the panels (unique over the whole server) stay.
 bool RestoreOwnerRow(Database &live, Database &archive, int64_t ownerId, std::string &error)
 {
     DatabaseResult row = archive.Execute(DatabaseStatement(
-        "SELECT name, panel_host, panel_path, portal_host, portal_path, clean_days FROM owners WHERE id = ?", {ownerId}));
+        "SELECT name, clean_days FROM owners WHERE id = ?", {ownerId}));
     if (!row.Ok() || row.RowCount() != 1) {
         error = "this backup has no data of your panel";
         return false;
     }
     DatabaseResult written = live.Execute(DatabaseStatement(
-        "UPDATE owners SET name = ?, panel_host = ?, panel_path = ?, portal_host = ?, portal_path = ?, clean_days = ? WHERE id = ?",
-        {row.At(0, "name"), row.At(0, "panel_host"), row.At(0, "panel_path"), row.At(0, "portal_host"), row.At(0, "portal_path"),
-         row.At(0, "clean_days"), ownerId}));
+        "UPDATE owners SET name = ?, clean_days = ? WHERE id = ?",
+        {row.At(0, "name"), row.At(0, "clean_days"), ownerId}));
     if (!written.Ok()) {
-        error = "cannot restore the addresses of the panel: " + written.Error();
+        error = "cannot restore the settings of the panel: " + written.Error();
         return false;
     }
     return true;

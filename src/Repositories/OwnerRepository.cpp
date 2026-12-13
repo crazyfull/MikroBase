@@ -8,7 +8,7 @@
 namespace mikrobase {
 
 static const char *OwnerColumns = "id, username, password_hash, name, enable, is_main, default_password, created_at, "
-                                  "panel_host, panel_path, portal_host, portal_path, clean_days";
+                                  "clean_days";
 
 static Owner MapOwner(const DatabaseResult &result, size_t row)
 {
@@ -21,10 +21,6 @@ static Owner MapOwner(const DatabaseResult &result, size_t row)
     owner.isMain = result.At(row, "is_main").AsBool();
     owner.defaultPassword = result.At(row, "default_password").AsBool();
     owner.createdAt = result.At(row, "created_at").AsInt64();
-    owner.panelHost = result.At(row, "panel_host").AsString();
-    owner.panelPath = result.At(row, "panel_path").AsString();
-    owner.portalHost = result.At(row, "portal_host").AsString();
-    owner.portalPath = result.At(row, "portal_path").AsString();
     owner.cleanDays = result.At(row, "clean_days").AsInt64();
     return owner;
 }
@@ -173,13 +169,39 @@ void OwnerRepository::SetCleanDays(int64_t id, int64_t days, RepositoryCallback<
     ExecuteForCount(DatabaseStatement("UPDATE owners SET clean_days = ? WHERE id = ?", {days, id}), std::move(callback));
 }
 
-void OwnerRepository::UpdateSites(int64_t id, const std::string &panelHost, const std::string &panelPath,
-                                  const std::string &portalHost, const std::string &portalPath,
-                                  RepositoryCallback<int64_t> callback)
+static OwnerSite MapSite(const DatabaseResult &result, size_t row)
 {
-    ExecuteForCount(DatabaseStatement("UPDATE owners SET panel_host = ?, panel_path = ?, portal_host = ?, portal_path = ? WHERE id = ?",
-                                      {panelHost, panelPath, portalHost, portalPath, id}),
-                    std::move(callback));
+    OwnerSite site;
+    site.id = result.At(row, "id").AsInt64();
+    site.ownerId = result.At(row, "owner_id").AsInt64();
+    site.kind = result.At(row, "kind").AsString();
+    site.host = result.At(row, "host").AsString();
+    site.path = result.At(row, "path").AsString();
+    return site;
+}
+
+void OwnerRepository::ListSites(RepositoryCallback<std::vector<OwnerSite>> callback)
+{
+    QueryRows<OwnerSite>(DatabaseStatement("SELECT id, owner_id, kind, host, path FROM owner_sites ORDER BY owner_id, id"),
+                         MapSite, std::move(callback));
+}
+
+void OwnerRepository::ReplaceSites(int64_t ownerId, const std::vector<OwnerSite> &sites, RepositoryCallback<int64_t> callback)
+{
+    std::vector<DatabaseStatement> statements;
+    statements.emplace_back("DELETE FROM owner_sites WHERE owner_id = ?", std::vector<DatabaseValue>{ownerId});
+    const int64_t now = Now();
+    for (const OwnerSite &site : sites)
+        statements.emplace_back("INSERT INTO owner_sites(owner_id, kind, host, path, created_at) VALUES(?, ?, ?, ?, ?)",
+                                std::vector<DatabaseValue>{ownerId, site.kind, site.host, site.path, now});
+    const size_t count = sites.size();
+    if (!m_database.ExecuteTransactionAsync(std::move(statements), [callback, count](DatabaseResult &&result) {
+            if (!result.Ok())
+                callback(RepositoryResult<int64_t>::Failure(result.Error()));
+            else
+                callback(RepositoryResult<int64_t>::Success(static_cast<int64_t>(count)));
+        }))
+        callback(RepositoryResult<int64_t>::Failure("database is closed or its queue is full"));
 }
 
 void OwnerRepository::ChangePassword(int64_t id, const std::string &newPassword, RepositoryCallback<int64_t> callback)

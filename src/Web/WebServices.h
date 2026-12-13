@@ -1,6 +1,7 @@
 #ifndef MIKROBASE_WEBSERVICES_H
 #define MIKROBASE_WEBSERVICES_H
 
+#include <memory>
 #include <string>
 
 #include "CloudController.h"
@@ -14,6 +15,8 @@
 #include "StatsController.h"
 #include "SystemController.h"
 #include "UserController.h"
+#include "VpnClientController.h"
+#include "VpnController.h"
 #include "WebApp.h"
 #include "WebContext.h"
 
@@ -48,6 +51,8 @@ private:
     SystemController m_system;
     CloudController m_cloud;
     PortalController m_portalController;
+    std::unique_ptr<VpnController> m_vpn;            // only when the context has the VPN repository
+    std::unique_ptr<VpnClientController> m_vpnClient;
 };
 
 } // namespace mikrobase

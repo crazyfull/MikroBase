@@ -79,43 +79,35 @@ std::string SiteTable::NormalizePath(const std::string &path, std::string &error
     return text;
 }
 
-void SiteTable::Rebuild(const std::vector<Owner> &owners)
+void SiteTable::Rebuild(const std::vector<OwnerSite> &sites)
 {
     std::vector<Entry> entries;
-    for (const Owner &owner : owners) {
-        if (!owner.panelHost.empty() || !owner.panelPath.empty())
-            entries.push_back({Kind::Panel, owner.panelHost, owner.panelPath, owner.id});
-        if (!owner.portalHost.empty() || !owner.portalPath.empty())
-            entries.push_back({Kind::Portal, owner.portalHost, owner.portalPath, owner.id});
-    }
+    for (const OwnerSite &site : sites)
+        entries.push_back({site.kind == "portal" ? Kind::Portal : Kind::Panel, site.host, site.path, site.ownerId});
     std::unique_lock<std::shared_mutex> lock(m_mutex);
     m_entries.swap(entries);
 }
 
-std::string SiteTable::Check(int64_t ownerId, const std::string &panelHost, const std::string &panelPath,
-                             const std::string &portalHost, const std::string &portalPath) const
+std::string SiteTable::Check(int64_t ownerId, const std::vector<OwnerSite> &wanted) const
 {
-    struct Wanted { const std::string *host; const std::string *path; const char *name; };
-    const Wanted wanted[2] = {{&panelHost, &panelPath, "owner panel"}, {&portalHost, &portalPath, "user portal"}};
-
-    for (const Wanted &w : wanted) {
-        if (w.host->empty() && w.path->empty())
-            continue;
+    for (size_t i = 0; i < wanted.size(); ++i) {
+        const OwnerSite &site = wanted[i];
+        const char *name = site.kind == "portal" ? "user portal" : "owner panel";
+        if (site.kind != "panel" && site.kind != "portal")
+            return "The kind of an address must be 'panel' or 'portal'";
         // any host + root / "/portal" belong to the default panels
-        if (w.host->empty() && (w.path->empty() || *w.path == DefaultPortalPath))
-            return std::string("The ") + w.name + " needs a domain or a path other than the defaults ('/' and '/portal' on any domain)";
+        if (site.host.empty() && (site.path.empty() || site.path == DefaultPortalPath))
+            return std::string("The ") + name + " needs a domain or a path other than the defaults ('/' and '/portal' on any domain)";
+        for (size_t k = 0; k < i; ++k)
+            if (wanted[k].host == site.host && wanted[k].path == site.path)
+                return "The same address is listed twice (an address can be a panel or a portal, not both)";
     }
-    if (*wanted[0].host == *wanted[1].host && *wanted[0].path == *wanted[1].path &&
-        !(wanted[0].host->empty() && wanted[0].path->empty()))
-        return "The owner panel and the user portal cannot have the same address";
-
     std::shared_lock<std::shared_mutex> lock(m_mutex);
-    for (const Wanted &w : wanted) {
-        if (w.host->empty() && w.path->empty())
-            continue;
+    for (const OwnerSite &site : wanted) {
         for (const Entry &entry : m_entries) {
-            if (entry.ownerId != ownerId && entry.host == *w.host && entry.path == *w.path)
-                return std::string("This address of the ") + w.name + " is already used by another owner";
+            if (entry.ownerId != ownerId && entry.host == site.host && entry.path == site.path)
+                return "The address " + (site.host.empty() ? std::string("<any domain>") : site.host) + site.path +
+                       " is already used by another owner";
         }
     }
     return std::string();

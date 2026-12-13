@@ -143,6 +143,17 @@ The dashboard draws graphs from two history tables (migration 7):
 - **Server** (`server_stats`, main owner only): CPU, memory and network of the whole server and of the MikroBase process, one sample every `stats.server_interval` seconds (default 5, down to 1; each point is the average of its interval, so a long step smooths short peaks), kept `stats.server_days` days (default 7). Read from `/proc` (Linux only). The network of the process is counted by netRector (`netrector::NetStats`: payload bytes of every socket, TLS counted as plain text).
 - Both are settings (Settings > Statistics); older rows are deleted every hour. Counts and samples are collected in memory and written in one batch every 30 s (and at shutdown), so a short interval costs rows, not database writes per second; a crash loses at most 30 seconds. The dashboard has the tabs Overview, RADIUS traffic and Server; the interval changes apply at once (Settings > History).
 
+## VPN app (`VpnRepository`, `VpnController`, `VpnClientController`)
+
+Every member manages the VPN servers (host, port, country, TCP/TLS, SNI, binary-safe handshake header, UDP over TCP, min/max
+tunnels), the DNS address and the notices (Markdown, "show N times per user") of its own VPN app in the panel menu **VPN**.
+The app signs in with the username and password of an ordinary MikroBase user: `POST /api/client/v1/sync` authenticates and
+returns settings, configs and notices in one answer (with an `etag`, so an unchanged refresh costs almost nothing) and
+`POST /api/client/v1/notices/seen` counts displayed notices. The seller is found by the **host name** of the request, so
+two sellers can have the same username. A member can have **several domains** for the panel and the portal (table
+`owner_sites`; `mikrobase --sites` lists them): when a domain changes, the old one keeps working.
+Full contract for the app developer: [docs/VPN_APP_API.md](docs/VPN_APP_API.md).
+
 ## Cloud backups (`src/Cloud`)
 
 The **Cloud** page of the panel backs up to Google Drive, in the folder `Mikrobase/<X>` (the root `Mikrobase` is fixed, `X` is a setting).

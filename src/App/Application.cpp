@@ -26,6 +26,7 @@
 #include "Repositories/SessionRepository.h"
 #include "Repositories/SettingsRepository.h"
 #include "Repositories/UserProfileRepository.h"
+#include "Repositories/VpnRepository.h"
 #include "Repositories/UserRepository.h"
 #include "Schema/DatabaseSeeder.h"
 #include "Schema/SchemaMigrator.h"
@@ -128,8 +129,9 @@ private:
 int RunSitesCommand(OwnerRepository &owners, bool reset, const std::string &only)
 {
     auto listed = Await<std::vector<Owner>>([&](RepositoryCallback<std::vector<Owner>> cb) { owners.List(std::move(cb)); });
-    if (!listed.ok) {
-        std::fprintf(stderr, "cannot read the owners: %s\n", listed.error.c_str());
+    auto sites = Await<std::vector<OwnerSite>>([&](RepositoryCallback<std::vector<OwnerSite>> cb) { owners.ListSites(std::move(cb)); });
+    if (!listed.ok || !sites.ok) {
+        std::fprintf(stderr, "cannot read the owners: %s\n", (listed.ok ? sites.error : listed.error).c_str());
         return 1;
     }
     bool found = only.empty();
@@ -137,20 +139,24 @@ int RunSitesCommand(OwnerRepository &owners, bool reset, const std::string &only
         if (!only.empty() && owner.username != only)
             continue;
         found = true;
-        auto show = [](const std::string &host, const std::string &path, const char *fallback) {
-            return (host.empty() ? std::string("<any host>") : host) + (path.empty() ? std::string(fallback) : path);
-        };
         if (reset) {
-            auto done = Await<int64_t>([&](RepositoryCallback<int64_t> cb) { owners.UpdateSites(owner.id, "", "", "", "", std::move(cb)); });
+            auto done = Await<int64_t>([&](RepositoryCallback<int64_t> cb) { owners.ReplaceSites(owner.id, {}, std::move(cb)); });
             if (!done.ok) {
                 std::fprintf(stderr, "cannot reset %s: %s\n", owner.username.c_str(), done.error.c_str());
                 return 1;
             }
             std::printf("%-20s reset: panel at <any host>/   portal at <any host>/portal\n", owner.username.c_str());
-        } else {
-            std::printf("%-20s panel: %s   portal: %s\n", owner.username.c_str(),
-                        show(owner.panelHost, owner.panelPath, "/").c_str(), show(owner.portalHost, owner.portalPath, "/portal").c_str());
+            continue;
         }
+        std::string panels, portals;
+        for (const OwnerSite &site : sites.value) {
+            if (site.ownerId != owner.id)
+                continue;
+            std::string &list = site.kind == "portal" ? portals : panels;
+            list += (list.empty() ? "" : ", ") + (site.host.empty() ? std::string("<any host>") : site.host) + (site.path.empty() ? "/" : site.path);
+        }
+        std::printf("%-20s panel: %s   portal: %s\n", owner.username.c_str(),
+                    panels.empty() ? "<any host>/" : panels.c_str(), portals.empty() ? "<any host>/portal" : portals.c_str());
     }
     if (!found) {
         std::fprintf(stderr, "no owner named '%s'\n", only.c_str());
@@ -232,6 +238,7 @@ int Application::Main(int argc, char **argv)
 
     OwnerRepository owners(database);
     MetricsRepository metrics(database);
+    VpnRepository vpn(database);
     if (command == Command::Sites || command == Command::ResetSites)
         return RunSitesCommand(owners, command == Command::ResetSites, commandOwner);
     UserRepository users(database);
@@ -301,6 +308,7 @@ int Application::Main(int argc, char **argv)
                                                    [&](std::string &err) { return radius->Start(err); });
         context->system = control.get();
         context->metrics = &metrics;
+        context->vpn = &vpn;
         cloud = std::make_unique<CloudService>(database, control.get(), control->ConfigDirectory() + "/cloud-work");
         cloud->SetOwnerRestoredHook([&context](int64_t ownerId) {
             // the panel addresses and the routers of the restored owner may have changed; its online users are dropped
@@ -325,7 +333,7 @@ int Application::Main(int argc, char **argv)
         webOptions.certPath = config.tlsCert;
         webOptions.keyPath = config.tlsKey;
 
-        auto sitesLoaded = Await<std::vector<Owner>>([&](RepositoryCallback<std::vector<Owner>> cb) { owners.List(std::move(cb)); });
+        auto sitesLoaded = Await<std::vector<OwnerSite>>([&](RepositoryCallback<std::vector<OwnerSite>> cb) { owners.ListSites(std::move(cb)); });
         if (sitesLoaded.ok)
             context->sites.Rebuild(sitesLoaded.value);
 

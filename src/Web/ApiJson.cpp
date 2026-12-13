@@ -12,21 +12,22 @@ JsonValue ApiJson::FromOwner(const Owner &owner)
     json.Set("isMain", owner.isMain);
     json.Set("defaultPassword", owner.defaultPassword);
     json.Set("createdAt", owner.createdAt);
-    json.Set("panelHost", owner.panelHost);
-    json.Set("panelPath", owner.panelPath);
-    json.Set("portalHost", owner.portalHost);
-    json.Set("portalPath", owner.portalPath);
     json.Set("cleanDays", owner.cleanDays);
     return json;
 }
 
-JsonValue ApiJson::SitesOf(const Owner &owner)
+JsonValue ApiJson::SitesOf(const std::vector<OwnerSite> &sites)
 {
+    JsonValue list = JsonValue::MakeArray();
+    for (const OwnerSite &site : sites) {
+        JsonValue item = JsonValue::MakeObject();
+        item.Set("kind", site.kind);
+        item.Set("host", site.host);
+        item.Set("path", site.path);
+        list.Push(std::move(item));
+    }
     JsonValue json = JsonValue::MakeObject();
-    json.Set("panelHost", owner.panelHost);
-    json.Set("panelPath", owner.panelPath);
-    json.Set("portalHost", owner.portalHost);
-    json.Set("portalPath", owner.portalPath);
+    json.Set("sites", std::move(list));
     return json;
 }
 

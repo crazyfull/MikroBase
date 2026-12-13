@@ -2,6 +2,7 @@ import { computed, onMounted, reactive, ref } from '../../res/vue.esm-browser.pr
 import AppTabs from '../components/ui/AppTabs.js'
 import BaseButton from '../components/ui/BaseButton.js'
 import SwitchToggle from '../components/ui/SwitchToggle.js'
+import SiteListEditor from '../components/ui/SiteListEditor.js'
 import { authApi, settingsApi } from '../api/index.js'
 import { useAuthStore } from '../stores/auth.js'
 import { useConfirm } from '../composables/useConfirm.js'
@@ -10,7 +11,7 @@ import { isValidSlug } from '../utils/validators.js'
 
 export default {
   name: 'SettingsView',
-  components: { AppTabs, BaseButton, SwitchToggle },
+  components: { AppTabs, BaseButton, SwitchToggle, SiteListEditor },
   setup() {
     const auth = useAuthStore()
     const notify = useNotify()
@@ -59,10 +60,11 @@ export default {
     }
 
     // ---- addresses
-    const sites = reactive({ panelHost: '', panelPath: '', portalHost: '', portalPath: '' })
+    const sites = ref([])
     async function saveSites() {
-      for (const p of [sites.panelPath, sites.portalPath]) if (p && !isValidSlug(p.trim())) return notify.error('A path may hold letters, digits, "_" and "-" (for example /manage).')
-      await run('sites', () => settingsApi.saveMySites({ ...sites }), 'The addresses were saved. They work right away.')
+      const list = sites.value.map((s) => ({ kind: s.kind, host: s.host.trim(), path: s.path.trim() })).filter((s) => s.host || s.path)
+      for (const s of list) if (s.path && !isValidSlug(s.path)) return notify.error('A path may hold letters, digits, "_" and "-" (for example /manage).')
+      await run('sites', () => settingsApi.saveMySites({ sites: list }), 'The addresses were saved. They work right away.')
     }
 
     // ---- cleanup of long expired users
@@ -146,7 +148,7 @@ export default {
 
     async function load() {
       try {
-        Object.assign(sites, await settingsApi.mySites())
+        sites.value = (await settingsApi.mySites()).sites ?? []
         cleanup.auto = (await settingsApi.cleanup()).days
         if (auth.isMainOwner) {
           Object.assign(values, await settingsApi.get())
@@ -161,10 +163,8 @@ export default {
     }
     onMounted(load)
 
-    const sitePreview = computed(() => `${sites.panelHost || location.hostname}${sites.panelPath || ''}/`)
-    const portalPreview = computed(() => `${sites.portalHost || location.hostname}${sites.portalPath || '/portal'}/`)
 
-    return { cleanup, saveCleanupAuto, countCleanup, runCleanup, auth, tabs, tab, busy, restartNeeded, pw, changePassword, sites, saveSites, sitePreview, portalPreview, values, saveValues, https, generateCertificate, location: window.location, saveWeb, restart, db, dbHint, switchDatabase }
+    return { cleanup, saveCleanupAuto, countCleanup, runCleanup, auth, tabs, tab, busy, restartNeeded, pw, changePassword, sites, saveSites, values, saveValues, https, generateCertificate, location: window.location, saveWeb, restart, db, dbHint, switchDatabase }
   },
   template: `
   <div class="row"><div class="grid-margin"><div class="card"><div class="card-body">
@@ -186,16 +186,9 @@ export default {
       </form>
 
       <form v-show="tab === 'sites'" class="forms-sample mb-4" @submit.prevent="saveSites">
-        <p class="card-description">The addresses of your panel and your customers' portal. Both are served on the same port as this page. Point the DNS record of a domain to this server.</p>
+        <p class="card-description">The addresses of your panel and your customers' portal. Both are served on the same port as this page. Point the DNS record of a domain to this server. You can add several domains: when a domain changes, keep the old one here until nobody uses it. The VPN app and the portal find your customers by the domain they come in on, so two members may have the same username.</p>
         <hr />
-        <div class="col-lg-6 px-0">
-          <h6>Panel <small class="text-muted">{{ sitePreview }}</small></h6>
-          <div class="form-group"><label>Domain or sub-domain</label><input v-model="sites.panelHost" class="form-control" placeholder="panel.myshop.com (empty = any domain)" /></div>
-          <div class="form-group"><label>Path</label><input v-model="sites.panelPath" class="form-control" placeholder="/manage (empty = the root)" /></div>
-          <h6 class="mt-4">User portal <small class="text-muted">{{ portalPreview }}</small></h6>
-          <div class="form-group"><label>Domain or sub-domain</label><input v-model="sites.portalHost" class="form-control" placeholder="my.myshop.com" /></div>
-          <div class="form-group"><label>Path</label><input v-model="sites.portalPath" class="form-control" placeholder="/account" /></div>
-        </div>
+        <div class="col-lg-8 px-0"><SiteListEditor v-model="sites" /></div>
         <p class="text-muted small">Lost the address? On the server run <code>mikrobase --sites</code> to see it and <code>mikrobase --reset-sites</code> to clear every domain and path (then the panel is at <code>/</code> and the portal at <code>/portal</code> of the server address).</p>
         <BaseButton type="submit" :loading="busy.sites">Save</BaseButton>
       </form>

@@ -24,6 +24,7 @@ export default {
       { name: 'profiles', label: 'Profiles', icon: 'fa-id-card' },
       { name: 'routers', label: 'Routers', icon: 'fa-server' },
       { name: 'traffic', label: 'Traffic', icon: 'fa-exchange' },
+      { name: 'vpn', label: 'VPN', icon: 'fa-shield' },
       { name: 'cloud', label: 'Cloud', icon: 'fa-cloud' },
       { name: 'owners', label: 'Members', icon: 'fa-users', mainOnly: true },
       { name: 'settings', label: 'Settings', icon: 'fa-gear' },

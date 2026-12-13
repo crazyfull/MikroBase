@@ -12,6 +12,7 @@
 
 #include "Database/Database.h"
 #include "Json/JsonParser.h"
+#include "Repositories/VpnRepository.h"
 #include "Schema/DatabaseSeeder.h"
 #include "Schema/SchemaMigrator.h"
 #include "Web/UiFolder.h"
@@ -159,7 +160,9 @@ static void TestServices()
     SessionRepository sessions(db);
     RouterRepository routers(db);
     SettingsRepository settings(db);
+    VpnRepository vpn(db);
     WebContext context(owners, users, profiles, userProfiles, sessions, routers, settings, nullptr);
+    context.vpn = &vpn;
 
     WebApp::Options options;
     options.listenIp = "127.0.0.1";
@@ -379,8 +382,9 @@ static void TestServices()
     r = seller.Put("/api/me/sites", R"({"panelHost":"Shop.Test","panelPath":"/manage/","portalHost":"shop.test"})");
     Check(r.status == 200, "sites: the owner sets its own addresses");
     r = seller.Get("/api/me/sites");
-    Check(r.json.Get("data").Get("panelHost").AsString() == "shop.test" && r.json.Get("data").Get("panelPath").AsString() == "/manage" &&
-              r.json.Get("data").Get("portalPath").AsString().empty(), "sites: stored normalized");
+    Check(r.json.Get("data").Get("sites").Size() == 2 && r.json.Get("data").Get("sites").At(0).Get("host").AsString() == "shop.test" &&
+              r.json.Get("data").Get("sites").At(0).Get("path").AsString() == "/manage" &&
+              r.json.Get("data").Get("sites").At(0).Get("kind").AsString() == "panel", "sites: stored normalized");
     Check(admin.Put("/api/me/sites", R"({"panelHost":"shop.test","panelPath":"/manage"})").status == 409, "sites: an address of another owner is refused");
     Check(admin.Put("/api/owners/" + std::to_string(seller2Id) + "/sites", R"({"panelHost":"shop.test","panelPath":"/manage","portalHost":"shop.test"})").status == 200,
           "sites: the main owner can set them for an owner too");
@@ -406,6 +410,35 @@ static void TestServices()
     Check(shopDave.Post("/api/login", R"({"username":"dave","password":"davepw"})").status == 401, "sites: a user of another owner cannot sign in there");
     Client defaultDave = Portal();
     Check(defaultDave.Post("/api/login", R"({"username":"dave","password":"davepw"})").status == 200, "sites: the default portal still takes everybody");
+
+    // ---- several domains per owner: a new domain is added, the old one keeps working
+    r = admin.Put("/api/owners/" + std::to_string(seller2Id) + "/sites",
+                  R"({"sites":[{"kind":"panel","host":"shop.test","path":"/manage"},{"kind":"portal","host":"shop.test"},)"
+                  R"({"kind":"portal","host":"New-Shop.test"},{"kind":"panel","host":"new-shop.test","path":"/admin"}]})");
+    Check(r.status == 200, "sites: an owner can have several domains");
+    r = admin.Get("/api/owners/" + std::to_string(seller2Id) + "/sites");
+    Check(r.json.Get("data").Get("sites").Size() == 4, "sites: all of them are listed");
+    Client newPortal{kPanelPort, "mb_user", "", "new-shop.test", ""};
+    Check(newPortal.Post("/api/login", R"({"username":"carl","password":"same"})").status == 200, "sites: the new domain signs in without a seller name");
+    Check(shopPortal.Post("/api/login", R"({"username":"carl","password":"same"})").status == 200, "sites: the old domain still works");
+    Check(admin.Put("/api/me/sites", R"({"sites":[{"kind":"portal","host":"new-shop.test"}]})").status == 409, "sites: a domain of another owner is refused");
+    Check(admin.Put("/api/me/sites", R"({"sites":[{"kind":"portal","host":"a.test"},{"kind":"panel","host":"a.test"}]})").status == 409, "sites: the same address twice is refused");
+    r = admin.Get("/api/owners");
+    bool listed = false;
+    for (size_t i = 0; i < r.json.Get("data").Size(); ++i)
+        if (r.json.Get("data").At(i).Get("id").AsInt() == seller2Id)
+            listed = r.json.Get("data").At(i).Get("sites").Size() == 4;
+    Check(listed, "sites: the list of owners carries the addresses");
+
+    // ---- the VPN app signs in by the domain: the same username of two sellers never mixes up
+    Client appDefault{kPanelPort, "", "", "other.test", ""};
+    Http sync = appDefault.Post("/api/client/v1/sync", R"({"username":"carl","password":"same"})");
+    Check(sync.status == 409 && sync.json.Get("code").AsString() == "seller_required", "vpn: on a shared address the seller must be named");
+    Client appNew{kPanelPort, "", "", "new-shop.test", ""};
+    sync = appNew.Post("/api/client/v1/sync", R"({"username":"carl","password":"same"})");
+    Check(sync.status == 200, "vpn: the domain of the seller settles the account");
+    sync = appNew.Post("/api/client/v1/sync", R"({"username":"dave","password":"davepw"})");
+    Check(sync.status == 401 && sync.json.Get("code").AsString() == "invalid_credentials", "vpn: a user of another seller is refused on this domain");
 
     // ---- a disabled owner: its routers leave RADIUS, nobody of it can sign in
     r = seller.Post("/api/routers", R"({"name":"sr","address":"10.9.9.9","secret":"s"})");
