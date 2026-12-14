@@ -98,3 +98,10 @@ tr.disabled > td a { color: #6c7293; }
 .notice-preview code { background: rgba(127, 127, 127, .2); padding: 0 .25rem; border-radius: 3px; }
 
 .site-row { padding: .5rem .6rem; border: 1px solid rgba(128, 128, 128, .25); border-radius: .4rem; }
+
+.help-tip { display: inline-block; margin-left: .35rem; }
+.help-tip > a { color: var(--mk-font-low-color, #8c93a0); }
+.help-tip > a:hover { color: var(--mk-font-high-color, inherit); }
+.help-pop { position: fixed; z-index: 2000; padding: .6rem .8rem; font-size: .85rem; font-weight: normal; line-height: 1.45; white-space: pre-line;
+  background: var(--mk-base-color, #20232b); color: var(--mk-font-high-color, #e6e6e6); border: 1px solid rgba(128, 128, 128, .5); border-radius: .4rem;
+  box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .35); text-transform: none; }

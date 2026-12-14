@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "Database/Database.h"
+#include "Core/BinaryText.h"
 #include "Json/JsonParser.h"
 #include "Repositories/VpnRepository.h"
 #include "Schema/DatabaseSeeder.h"
@@ -439,6 +440,19 @@ static void TestServices()
     Check(sync.status == 200, "vpn: the domain of the seller settles the account");
     sync = appNew.Post("/api/client/v1/sync", R"({"username":"dave","password":"davepw"})");
     Check(sync.status == 401 && sync.json.Get("code").AsString() == "invalid_credentials", "vpn: a user of another seller is refused on this domain");
+
+    // ---- a VPN server: one protocol, [crlf] / [host] in the header are replaced for the app, the panel keeps the text
+    r = shop.Post("/api/vpn/configs", R"({"name":"X","host":"x.test","port":443,"protocols":["tcp","tls"]})");
+    Check(r.status == 400, "vpn: a server has one protocol");
+    r = shop.Post("/api/vpn/configs", R"({"name":"X","host":"x.test","port":443,"protocols":["tcp"],"sni":"cdn.x.test",)"
+                                      R"("header":{"format":"text","value":"GET / HTTP/1.1[CRLF]Host: [host][crlf][crlf]"}})");
+    Check(r.status == 201, "vpn: the server is created");
+    sync = appNew.Post("/api/client/v1/sync", R"({"username":"carl","password":"same"})");
+    std::string headerBytes;
+    BinaryText::FromBase64(sync.json.Get("data").Get("configs").At(0).Get("header").AsString(), headerBytes);
+    Check(headerBytes == "GET / HTTP/1.1\r\nHost: cdn.x.test\r\n\r\n", "vpn: the app gets the header with [crlf] and [host] replaced");
+    r = shop.Get("/api/vpn");
+    Check(r.json.Get("data").Get("configs").At(0).Get("headerText").AsString().find("[CRLF]") != std::string::npos, "vpn: the panel shows the header as it was typed");
 
     // ---- a disabled owner: its routers leave RADIUS, nobody of it can sign in
     r = seller.Post("/api/routers", R"({"name":"sr","address":"10.9.9.9","secret":"s"})");

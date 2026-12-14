@@ -4,6 +4,7 @@ import AppModal from '../components/ui/AppModal.js'
 import AppTabs from '../components/ui/AppTabs.js'
 import BaseButton from '../components/ui/BaseButton.js'
 import SwitchToggle from '../components/ui/SwitchToggle.js'
+import HelpTip from '../components/ui/HelpTip.js'
 import { vpnApi } from '../api/index.js'
 import { useConfirm } from '../composables/useConfirm.js'
 import { useNotify, errorMessage } from '../composables/useNotify.js'
@@ -20,7 +21,7 @@ const COUNTRIES = {
 }
 
 const emptyConfig = () => ({
-  name: '', host: '', port: 443, country: '', tcp: true, tls: false, sni: '', udpOverTcp: false, minTunnels: 1, maxTunnels: 4, enable: true,
+  name: '', host: '', port: 443, country: '', protocol: 'tcp', sni: '', udpOverTcp: false, minTunnels: 1, maxTunnels: 4, enable: true,
   headerFormat: 'text', headerValue: '',
 })
 const emptyNotice = () => ({ title: '', body: '', direction: 'auto', maxViews: 0, enable: true, startsAt: '', endsAt: '' })
@@ -35,7 +36,7 @@ const fromLocalInput = (text) => (text ? Math.floor(new Date(text).getTime() / 1
 
 export default {
   name: 'VpnView',
-  components: { PageHeader, AppModal, AppTabs, BaseButton, SwitchToggle },
+  components: { PageHeader, AppModal, AppTabs, BaseButton, SwitchToggle, HelpTip },
   setup() {
     const notify = useNotify()
     const { confirm } = useConfirm()
@@ -89,7 +90,7 @@ export default {
         cfgId.value = c.id
         const plain = !c.headerText.includes('\\x')
         Object.assign(cfg, {
-          name: c.name, host: c.host, port: c.port, country: c.country, tcp: c.protocols.includes('tcp'), tls: c.protocols.includes('tls'),
+          name: c.name, host: c.host, port: c.port, country: c.country, protocol: c.protocols[0] || 'tcp',
           sni: c.sni, udpOverTcp: c.udpOverTcp, minTunnels: c.minTunnels, maxTunnels: c.maxTunnels, enable: c.enable,
           headerFormat: plain ? 'text' : 'hex', headerValue: plain ? c.headerText : c.headerHex,
         })
@@ -104,18 +105,25 @@ export default {
       if (current && cfg.headerValue === (old === 'text' ? current.headerText : current.headerHex)) cfg.headerValue = format === 'text' ? current.headerText : current.headerHex
       cfg.headerFormat = format
     }
+    const headerBox = ref(null)
+    function insertInHeader(token) {
+      const el = headerBox.value
+      const start = el ? el.selectionStart : cfg.headerValue.length
+      const end = el ? el.selectionEnd : cfg.headerValue.length
+      cfg.headerValue = cfg.headerValue.slice(0, start) + token + cfg.headerValue.slice(end)
+    }
     const headerBytes = computed(() => {
       const v = cfg.headerValue
       if (cfg.headerFormat === 'hex') { const digits = v.replace(/0x|[\s:,-]/gi, ''); return Math.floor(digits.length / 2) }
-      return new TextEncoder().encode(v.replace(/\\x[0-9a-fA-F]{2}/g, '\0').replace(/\\[rnt0\\]/g, '\0')).length
+      // [crlf] and [host] are replaced by the server: two bytes and the host / SNI name
+      const withNames = v.replace(/\[crlf\]/gi, '\r\n').replace(/\[host\]/gi, cfg.sni.trim() || cfg.host.trim())
+      return new TextEncoder().encode(withNames.replace(/\\x[0-9a-fA-F]{2}/g, '\0').replace(/\\[rnt0\\]/g, '\0')).length
     })
     async function saveConfig() {
-      const protocols = [cfg.tcp && 'tcp', cfg.tls && 'tls'].filter(Boolean)
       if (!cfg.name.trim() || !cfg.host.trim()) return notify.error('The name and the host are required.')
-      if (!protocols.length) return notify.error('Choose at least one protocol.')
       const body = {
-        name: cfg.name.trim(), host: cfg.host.trim(), port: Number(cfg.port), country: cfg.country.trim().toUpperCase(), protocols,
-        sni: cfg.tls ? cfg.sni.trim() : '', udpOverTcp: cfg.udpOverTcp, minTunnels: Number(cfg.minTunnels), maxTunnels: Number(cfg.maxTunnels),
+        name: cfg.name.trim(), host: cfg.host.trim(), port: Number(cfg.port), country: cfg.country.trim().toUpperCase(), protocols: [cfg.protocol],
+        sni: cfg.sni.trim(), udpOverTcp: cfg.udpOverTcp, minTunnels: Number(cfg.minTunnels), maxTunnels: Number(cfg.maxTunnels),
         enable: cfg.enable, header: cfg.headerValue === '' ? null : { format: cfg.headerFormat, value: cfg.headerValue },
       }
       const ok = await run('config', async () => { if (cfgId.value) await vpnApi.updateConfig(cfgId.value, body); else await vpnApi.createConfig(body); await load() }, 'The server was saved.')
@@ -180,7 +188,7 @@ export default {
     onMounted(load)
     return {
       tab, tabs, loaded, configs, notices, settings, busy, saveSettings, appAddress, COUNTRIES, flagOf,
-      cfgOpen, cfgId, cfg, openConfig, saveConfig, removeConfig, toggleConfig, move, headerBytes, switchHeaderFormat,
+      cfgOpen, cfgId, cfg, openConfig, saveConfig, removeConfig, toggleConfig, move, headerBytes, switchHeaderFormat, headerBox, insertInHeader,
       ntOpen, ntId, nt, openNotice, saveNotice, removeNotice, toggleNotice, preview, wrap, bodyBox, snippet, when,
     }
   },
@@ -203,7 +211,7 @@ export default {
                 <a class="fa fa-chevron-down cursor-pointer" :class="{ invisible: i === configs.length - 1 }" title="Move down" @click="move(i, 1)"></a>
               </td>
               <td><span :title="c.country">{{ flagOf(c.country) }}</span> {{ c.name }}<small v-if="c.country" class="text-muted ms-1">{{ c.country }}</small></td>
-              <td>{{ c.host }}:{{ c.port }}<small v-if="c.sni" class="d-block text-muted">SNI {{ c.sni }}</small></td>
+              <td>{{ c.host }}:{{ c.port }}<small v-if="c.sni" class="d-block text-muted">Host/SNI {{ c.sni }}</small></td>
               <td><span v-for="p in c.protocols" :key="p" class="badge bg-secondary me-1">{{ p.toUpperCase() }}</span><span v-if="c.udpOverTcp" class="badge bg-info" title="UDP over TCP">UoT</span></td>
               <td>{{ c.minTunnels }} – {{ c.maxTunnels }}</td>
               <td>{{ c.headerSize ? c.headerSize + ' B' : '—' }}</td>
@@ -224,7 +232,7 @@ export default {
               <td><b v-if="n.title">{{ n.title }}</b><small class="d-block">{{ snippet(n.body) }}</small></td>
               <td>{{ n.maxViews ? n.maxViews + ' times per user' : 'every time' }}</td>
               <td><small>{{ n.startsAt ? 'from ' + when(n.startsAt) : '' }}<br v-if="n.startsAt && n.endsAt" />{{ n.endsAt ? 'until ' + when(n.endsAt) : (n.startsAt ? '' : 'always') }}</small></td>
-              <td>{{ n.viewers }} user(s)</td>
+              <td>{{ n.viewers }} users</td>
               <td><SwitchToggle :model-value="n.enable" @update:model-value="toggleNotice(n, $event)" /></td>
               <td class="text-center"><a class="fa fa-lg fa-trash cursor-pointer" title="Delete" @click="removeNotice(n)"></a></td>
               <td class="text-center"><a class="fa fa-lg fa-edit cursor-pointer" title="Edit" @click="openNotice(n)"></a></td>
@@ -236,9 +244,9 @@ export default {
 
       <form v-if="tab === 'settings'" class="forms-sample" @submit.prevent="saveSettings">
         <div class="col-lg-6 px-0">
-          <div class="form-group"><label>Address for the app</label><input :value="appAddress" class="form-control" readonly /><small class="text-muted">Your customers type this address (or the user portal address of your panel, it works there too) with their username and password in the app.</small></div>
-          <div class="form-group"><label>DNS server <small class="text-muted">(optional)</small></label><input v-model="settings.dns" class="form-control" placeholder="e.g. 1.1.1.1" maxlength="45" /><small class="text-muted">An IPv4 or IPv6 address the tunnel uses. Empty: the app decides.</small></div>
-          <div class="form-group"><label>The app checks for changes every (minutes)</label><input v-model.number="settings.refreshMinutes" type="number" min="5" max="1440" class="form-control" /><small class="text-muted">default 30</small></div>
+          <div class="form-group"><label>Address for the app<HelpTip text="The address of the user portal of your panel works in the app too." /></label><input :value="appAddress" class="form-control" readonly /><small class="text-muted">Your customers type this address with their username and password in the app.</small></div>
+          <div class="form-group"><label>DNS server<HelpTip text="Optional. An IPv4 or IPv6 address that the tunnel uses for its DNS queries. Empty: the app decides." /></label><input v-model="settings.dns" class="form-control" placeholder="e.g. 1.1.1.1" maxlength="45" /></div>
+          <div class="form-group"><label>Refresh interval in minutes<HelpTip text="How often the app asks the server for changes while it is open. Between 5 and 1440." /></label><input v-model.number="settings.refreshMinutes" type="number" min="5" max="1440" class="form-control" /><small class="text-muted">Default: 30</small></div>
         </div>
         <BaseButton type="submit" :loading="busy.settings">Save</BaseButton>
       </form>
@@ -249,7 +257,7 @@ export default {
     <form @submit.prevent="saveConfig" class="compact-form">
       <div class="row">
         <div class="col-12 col-md-6 form-group"><label>Name</label><input v-model="cfg.name" class="form-control" maxlength="64" /></div>
-        <div class="col-12 col-md-6 form-group"><label>Country <small class="text-muted">(the app shows its flag)</small></label>
+        <div class="col-12 col-md-6 form-group"><label>Country<HelpTip text="The app shows the flag of this country next to the name." /></label>
           <select v-model="cfg.country" class="form-select"><option value="">— none —</option><option v-for="(name, code) in COUNTRIES" :key="code" :value="code">{{ flagOf(code) }} {{ code }} · {{ name }}</option></select></div>
       </div>
       <div class="row">
@@ -257,9 +265,9 @@ export default {
         <div class="col-4 form-group"><label>Port</label><input v-model.number="cfg.port" type="number" min="1" max="65535" class="form-control" /></div>
       </div>
       <div class="row">
-        <div class="col-12 col-md-4 form-group"><label>Protocols</label>
-          <div><label class="me-3"><input type="checkbox" v-model="cfg.tcp" /> TCP</label><label><input type="checkbox" v-model="cfg.tls" /> TLS</label></div></div>
-        <div class="col-12 col-md-8 form-group"><label>SNI host <small class="text-muted">(optional, TLS only)</small></label><input v-model="cfg.sni" class="form-control" :disabled="!cfg.tls" maxlength="253" placeholder="empty = the host" /></div>
+        <div class="col-12 col-md-4 form-group"><label>Protocol</label>
+          <div><label class="me-3"><input type="radio" value="tcp" v-model="cfg.protocol" /> TCP</label><label><input type="radio" value="tls" v-model="cfg.protocol" /> TLS</label></div></div>
+        <div class="col-12 col-md-8 form-group"><label>Host / SNI<HelpTip text="Optional. The domain name the app puts in the TLS handshake (SNI) when the protocol is TLS, and what [host] in the header becomes, with TCP as well as with TLS. Empty: the host of the server above is used." /></label><input v-model="cfg.sni" class="form-control" maxlength="253" placeholder="empty = the host above" /></div>
       </div>
       <div class="row">
         <div class="col-6 col-md-3 form-group"><label>Min tunnels</label><input v-model.number="cfg.minTunnels" type="number" min="1" max="64" class="form-control" /></div>
@@ -268,15 +276,19 @@ export default {
         <div class="col-6 col-md-3 form-group"><label>Enabled</label><div><SwitchToggle v-model="cfg.enable" /></div></div>
       </div>
       <div class="form-group">
-        <label>Header <small class="text-muted">(the first packet the app sends after connecting; empty = none)</small></label>
+        <label>Header<HelpTip>The first packet the app sends after it connected; the server answers it. Empty: nothing is sent.
+In the text the server replaces [crlf] by a line break (CR LF) and [host] by the Host / SNI name (the host of the server when that is empty), before the app receives it. Any byte can be written as \\xHH, and the Hex mode takes pairs of hexadecimal digits for binary packets.</HelpTip></label>
         <div class="mb-1">
           <button type="button" class="btn btn-sm me-1" :class="cfg.headerFormat === 'text' ? 'btn-dark' : 'btn-outline-secondary'" @click="switchHeaderFormat('text')">Text</button>
           <button type="button" class="btn btn-sm" :class="cfg.headerFormat === 'hex' ? 'btn-dark' : 'btn-outline-secondary'" @click="switchHeaderFormat('hex')">Hex (binary)</button>
-          <small class="text-muted ms-2">about {{ headerBytes }} byte(s), at most 4096</small>
+          <template v-if="cfg.headerFormat === 'text'">
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-2 me-1" title="Insert a line break" @click="insertInHeader('[crlf]')">[crlf]</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" title="Insert the Host / SNI name" @click="insertInHeader('[host]')">[host]</button>
+          </template>
+          <small class="text-muted ms-2">about {{ headerBytes }} bytes, at most 4096</small>
         </div>
-        <textarea v-model="cfg.headerValue" rows="4" class="form-control" style="font-family: monospace" spellcheck="false"
-          :placeholder="cfg.headerFormat === 'text' ? 'GET / HTTP/1.1\\r\\nHost: example.com\\r\\n\\r\\n' : '16 03 01 00 f4 ...'"></textarea>
-        <small class="text-muted"><template v-if="cfg.headerFormat === 'text'">Escapes: \\r \\n \\t \\0 \\\\ and \\xHH for any byte. A real line break in the box is a line break byte (\\n).</template><template v-else>Pairs of hexadecimal digits; spaces, ':' and '-' between them are ignored.</template></small>
+        <textarea ref="headerBox" v-model="cfg.headerValue" rows="4" class="form-control" style="font-family: monospace" spellcheck="false"
+          :placeholder="cfg.headerFormat === 'text' ? 'GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]' : '16 03 01 00 f4 ...'"></textarea>
       </div>
       <button type="submit" hidden></button>
     </form>
@@ -288,9 +300,9 @@ export default {
 
   <AppModal v-model="ntOpen" :title="ntId ? 'Edit notice' : 'New notice'" size="wide" static-backdrop>
     <form @submit.prevent="saveNotice" class="compact-form">
-      <div class="form-group"><label>Title <small class="text-muted">(optional)</small></label><input v-model="nt.title" class="form-control" maxlength="128" /></div>
+      <div class="form-group"><label>Title</label><input v-model="nt.title" class="form-control" maxlength="128" /></div>
       <div class="form-group">
-        <label>Text</label>
+        <label>Text<HelpTip text="Emoji can be typed or pasted. Links are written as [text](https://...); tg:// and mailto: links work too." /></label>
         <div class="mb-1">
           <button type="button" class="btn btn-sm btn-outline-secondary me-1" title="Bold" @click="wrap('**')"><b>B</b></button>
           <button type="button" class="btn btn-sm btn-outline-secondary me-1" title="Italic" @click="wrap('*')"><i>I</i></button>
@@ -300,17 +312,17 @@ export default {
           <button type="button" class="btn btn-sm btn-outline-secondary" title="Link" @click="wrap('[', '](https://)', 'link text')"><i class="fa fa-link"></i></button>
         </div>
         <textarea ref="bodyBox" v-model="nt.body" rows="7" class="form-control" maxlength="16000" :dir="nt.direction"></textarea>
-        <small class="text-muted">Emoji can be typed or pasted. Links: [text](https://...). Also tg:// and mailto:.</small>
+        
       </div>
       <div class="form-group"><label>Preview</label><div class="border rounded p-2 notice-preview" :dir="nt.direction" v-html="preview"></div></div>
       <div class="row">
         <div class="col-6 col-md-3 form-group"><label>Direction</label><select v-model="nt.direction" class="form-select"><option value="auto">Auto</option><option value="rtl">Right to left</option><option value="ltr">Left to right</option></select></div>
-        <div class="col-6 col-md-3 form-group"><label>Show to each user <small class="text-muted">(0 = always)</small></label><input v-model.number="nt.maxViews" type="number" min="0" max="1000" class="form-control" /></div>
-        <div class="col-6 col-md-3 form-group"><label>From <small class="text-muted">(optional)</small></label><input v-model="nt.startsAt" type="datetime-local" class="form-control" /></div>
-        <div class="col-6 col-md-3 form-group"><label>Until <small class="text-muted">(optional)</small></label><input v-model="nt.endsAt" type="datetime-local" class="form-control" /></div>
+        <div class="col-6 col-md-3 form-group"><label>Show to each user<HelpTip text="How many times the notice is shown to one user. 0: every time until you remove or disable it." /></label><input v-model.number="nt.maxViews" type="number" min="0" max="1000" class="form-control" /></div>
+        <div class="col-6 col-md-3 form-group"><label>From</label><input v-model="nt.startsAt" type="datetime-local" class="form-control" /></div>
+        <div class="col-6 col-md-3 form-group"><label>Until</label><input v-model="nt.endsAt" type="datetime-local" class="form-control" /></div>
       </div>
       <div class="form-group"><label class="me-2">Enabled</label><SwitchToggle v-model="nt.enable" /></div>
-      <small v-if="ntId" class="text-muted">Changing the text, the title or the number of views shows the notice to everybody again from the start.</small>
+      <small v-if="ntId" class="text-muted">Changing the text, the title or the number of views shows the notice to everybody again.</small>
       <button type="submit" hidden></button>
     </form>
     <template #footer="{ close }">

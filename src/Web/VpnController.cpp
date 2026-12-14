@@ -94,15 +94,15 @@ bool VpnController::ReadConfig(const std::shared_ptr<ApiCall> &call, VpnConfig &
 
     const JsonValue &protocols = call->body.Get("protocols");
     if (creating || call->body.Has("protocols")) {
-        if (!protocols.IsArray() || protocols.Size() == 0 || protocols.Size() > 2) {
-            call->Fail(400, "'protocols' must be a list with 'tcp' and / or 'tls'");
+        if (!protocols.IsArray() || protocols.Size() != 1) {
+            call->Fail(400, "'protocols' must be a list with one protocol: 'tcp' or 'tls'");
             return false;
         }
         std::vector<std::string> list;
         for (size_t i = 0; i < protocols.Size(); ++i) {
             const std::string &p = protocols.At(i).AsString();
             if ((p != "tcp" && p != "tls") || std::find(list.begin(), list.end(), p) != list.end()) {
-                call->Fail(400, "'protocols' can hold 'tcp' and 'tls', each once");
+                call->Fail(400, "'protocols' can hold 'tcp' or 'tls'");
                 return false;
             }
             list.push_back(p);

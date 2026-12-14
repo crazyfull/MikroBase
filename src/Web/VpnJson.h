@@ -16,6 +16,8 @@ class VpnJson
 public:
     static JsonValue SettingsClient(const VpnSettings &settings);
     static JsonValue SettingsPanel(const VpnSettings &settings);
+    // The header bytes as the app must send them: [crlf] and [host] replaced (see the .cpp).
+    static std::string ExpandHeader(const VpnConfig &config);
     static JsonValue ConfigClient(const VpnConfig &config);
     static JsonValue ConfigPanel(const VpnConfig &config);
     static JsonValue NoticeClient(const VpnNotice &notice);

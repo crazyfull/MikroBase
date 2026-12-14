@@ -161,9 +161,9 @@ Tell the server that notices were actually **shown** to the user, so it can enfo
 | `host`        | string    | Server domain or IP address to connect to.                                                                                     |
 | `port`        | number    | TCP port, 1–65535.                                                                                                             |
 | `country`     | string    | ISO 3166-1 alpha-2 in capitals (`"DE"`), or `""`. **Replace it with the flag icon** in the UI (see below). Never show the letters when you can draw the flag. |
-| `protocols`   | string[]  | Subset of `"tcp"`, `"tls"`. The transports this server accepts. If both are present the app may choose either (prefer `tls`). Never empty. |
-| `sni`         | string    | TLS server name. Empty = use `host`. Only relevant when the `tls` protocol is used.                                            |
-| `header`      | string    | **Base64** of the handshake bytes (see below). Empty string = no header.                                                       |
+| `protocols`   | string[]  | Exactly one element: `"tcp"` (plain TCP) or `"tls"` (TLS inside TCP). Use that transport; do not try the other one. |
+| `sni`         | string    | "Host / SNI" name. With `tls` it is the TLS server name (SNI) of the handshake; empty = use `host`. The server has already put it into `header` where the seller wrote `[host]`, so the app does not substitute anything. |
+| `header`      | string    | **Base64** of the handshake bytes (see below), with `[crlf]` / `[host]` already replaced by the server. Empty string = no header. |
 | `udpOverTcp`  | boolean   | `true` = tunnel UDP traffic over this TCP/TLS connection ("enable UDP over TCP").                                              |
 | `minTunnels`  | number    | Minimum number of parallel tunnels (connections) to keep open, ≥ 1.                                                            |
 | `maxTunnels`  | number    | Maximum number of parallel tunnels, ≥ `minTunnels`, ≤ 64.                                                                      |
@@ -180,8 +180,11 @@ as defined by your tunnel protocol.
   not treat it as text. Text headers (an HTTP request line, for example) are simply the Base64 of their UTF-8 bytes, binary
   headers (random bytes, `0x16 0x03 ...`) are handled the same way. Maximum 4096 bytes.
 * Empty string means: send nothing extra.
-* Do not trim, re-encode, add or normalize line endings. If the seller wrote `GET / HTTP/1.1\r\nHost: x\r\n\r\n` the bytes
-  on the wire are precisely those.
+* Do not trim, re-encode, add or normalize line endings. The bytes on the wire are precisely the decoded ones.
+* The seller can write `[crlf]` (a line break) and `[host]` (the `sni`, or the `host` when `sni` is empty) in the header text, for
+  example `GET / HTTP/1.1[crlf]Host: [host][crlf][crlf]`. **The server replaces them before it answers** (`[crlf]` → bytes
+  `0D 0A`, `[host]` → the name; case does not matter), so the decoded `header` never contains these markers and works the
+  same for `tcp` and `tls`. The app must not replace anything itself.
 
 ### 6.3 `notices[]` — messages for the user
 
@@ -263,7 +266,7 @@ minutes. Never send more than one `sync` per 10 seconds.
 
 ### 7.6 Connecting (summary)
 
-Pick a config (the user's choice or the first). Open TCP to `host:port`; if `tls` is used, start TLS with SNI = `sni` or
+Pick a config (the user's choice or the first). Open TCP to `host:port`; if `protocols[0]` is `tls`, start TLS with SNI = `sni` or
 `host`; send the `header` bytes (if not empty); continue with the tunnel protocol. Keep between `minTunnels` and
 `maxTunnels` parallel tunnels; when `udpOverTcp` is true carry UDP in the tunnel. Use `settings.dns` as the tunnel's DNS
 when it is not empty.
@@ -289,7 +292,7 @@ Content-Type: application/json
 {"ok":true,"data":{"etag":"v1-9a1c2e3d4b5f6071","serverTime":1765000000,"changed":true,
  "account":{"username":"ali","enable":true,"sharedUsers":1,"profiles":[]},
  "settings":{"dns":"1.1.1.1","refreshIntervalSeconds":1800},
- "configs":[{"id":3,"name":"Berlin","host":"de1.example.com","port":443,"country":"DE","protocols":["tcp","tls"],
+ "configs":[{"id":3,"name":"Berlin","host":"de1.example.com","port":443,"country":"DE","protocols":["tls"],
    "sni":"cdn.example.com","header":"R0VUIC8gSFRUUC8xLjENCg0K","udpOverTcp":true,"minTunnels":2,"maxTunnels":8}],
  "notices":[{"id":12,"title":"Welcome","body":"**Hello** 👋 see [our channel](https://t.me/example)","format":"markdown",
    "direction":"auto","maxViews":3,"endsAt":0}]}}
@@ -325,8 +328,8 @@ Count a displayed notice:
 (For information; the app never calls these.) In the MikroBase panel every member has the menu **VPN**:
 
 * **Servers** — add / edit / delete / reorder configs (name, host, port, country, TCP/TLS, SNI, header as Text / Hex, UDP
-  over TCP, min/max tunnels, enable switch). The header editor takes plain text (with `\r \n \t \xHH` escapes), hex, or
-  base64, and stores exact bytes.
+  over TCP, min/max tunnels, enable switch; the protocol is one choice, TCP or TLS). The header editor takes text (with the
+  `[crlf]` and `[host]` markers and `\xHH` escapes) or hex, and stores exact bytes.
 * **Notices** — Markdown text with toolbar and live preview, direction, "show N times per user", time window, enable switch.
   Editing the text or the limit resets the counters so every user sees the new text again.
 * **Settings** — DNS address and refresh interval.
