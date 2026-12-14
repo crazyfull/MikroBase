@@ -561,14 +561,14 @@ static void TestVpn(Database &db, int64_t ownerA, int64_t ownerB)
 
     VpnConfig c;
     c.ownerId = ownerA; c.name = "DE-1"; c.host = "de.example.com"; c.port = 443; c.country = "DE";
-    c.protocols = {"tcp", "tls"}; c.sni = "cdn.example.com"; c.header = std::string("\x16\x03\x01\x00\xff GET\r\n", 12);
+    c.protocol = "tls"; c.sni = "cdn.example.com"; c.header = std::string("\x16\x03\x01\x00\xff GET\r\n", 12);
     c.udpOverTcp = true; c.minTunnels = 2; c.maxTunnels = 8;
     auto id1 = Await<int64_t>([&](auto cb) { vpn.CreateConfig(c, cb); });
     c.name = "NL-1"; c.header.clear(); c.enable = false;
     auto id2 = Await<int64_t>([&](auto cb) { vpn.CreateConfig(c, cb); });
     Check(id1.ok && id2.ok && id2.value > id1.value, "configs are created: " + id1.error);
     auto f = Await<std::optional<VpnConfig>>([&](auto cb) { vpn.FindConfig(ownerA, id1.value, cb); });
-    Check(f.ok && f.value && f.value->header.size() == 12 && f.value->header[4] == '\xff' && f.value->protocols.size() == 2 &&
+    Check(f.ok && f.value && f.value->header.size() == 12 && f.value->header[4] == '\xff' && f.value->protocol == "tls" &&
               f.value->sni == "cdn.example.com" && f.value->udpOverTcp && f.value->maxTunnels == 8, "a binary header comes back byte for byte");
     Check(!Await<std::optional<VpnConfig>>([&](auto cb) { vpn.FindConfig(ownerB, id1.value, cb); }).value, "another owner cannot see it");
     auto enabled = Await<std::vector<VpnConfig>>([&](auto cb) { vpn.ListConfigs(ownerA, true, cb); });

@@ -26,7 +26,7 @@ struct VpnConfig
     std::string host;                 // domain name, IPv4 or IPv6 address
     int port = 443;
     std::string country;              // ISO 3166-1 alpha-2 in capitals ("DE"), empty = none: the app shows the flag of it
-    std::vector<std::string> protocols;   // "tcp" and / or "tls"
+    std::string protocol = "tcp";   // "tcp" or "tls" (stored in the column `protocols`; an old row with a list keeps its first one)
     std::string sni;                  // server name for TLS, empty = the app uses the host
     std::string header;               // the first bytes the app sends after connecting (the handshake): raw bytes, may be binary
     bool udpOverTcp = false;

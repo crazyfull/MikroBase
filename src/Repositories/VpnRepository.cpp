@@ -8,30 +8,10 @@ namespace mikrobase {
 
 namespace {
 
-std::string JoinProtocols(const std::vector<std::string> &protocols)
+std::string ProtocolOf(const std::string &stored)
 {
-    std::string out;
-    for (const std::string &p : protocols) {
-        if (!out.empty())
-            out += ',';
-        out += p;
-    }
-    return out;
-}
-
-std::vector<std::string> SplitProtocols(const std::string &text)
-{
-    std::vector<std::string> out;
-    size_t start = 0;
-    while (start <= text.size()) {
-        size_t comma = text.find(',', start);
-        if (comma == std::string::npos)
-            comma = text.size();
-        if (comma > start)
-            out.push_back(text.substr(start, comma - start));
-        start = comma + 1;
-    }
-    return out;
+    const std::string first = stored.substr(0, stored.find(','));
+    return first == "tls" ? "tls" : "tcp";
 }
 
 const char *ConfigColumns =
@@ -46,7 +26,7 @@ VpnConfig MapConfig(const DatabaseResult &r, size_t row)
     c.host = r.At(row, "host").AsString();
     c.port = static_cast<int>(r.At(row, "port").AsInt64());
     c.country = r.At(row, "country").AsString();
-    c.protocols = SplitProtocols(r.At(row, "protocols").AsString());
+    c.protocol = ProtocolOf(r.At(row, "protocols").AsString());
     c.sni = r.At(row, "sni").AsString();
     if (!BinaryText::FromBase64(r.At(row, "header").AsString(), c.header))        // stored as base64 text (it may be binary)
         c.header.clear();
@@ -126,7 +106,7 @@ void VpnRepository::CreateConfig(const VpnConfig &c, RepositoryCallback<int64_t>
         DatabaseStatement("INSERT INTO vpn_configs(owner_id, name, host, port, country, protocols, sni, header, udp_over_tcp, min_tunnels, "
                           "max_tunnels, sort_order, enable, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                           "(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM vpn_configs WHERE owner_id = ?), ?, ?, ?) RETURNING id",
-                          {c.ownerId, c.name, c.host, static_cast<int64_t>(c.port), c.country, JoinProtocols(c.protocols), c.sni, BinaryText::ToBase64(c.header),
+                          {c.ownerId, c.name, c.host, static_cast<int64_t>(c.port), c.country, c.protocol, c.sni, BinaryText::ToBase64(c.header),
                            static_cast<int64_t>(c.udpOverTcp ? 1 : 0), static_cast<int64_t>(c.minTunnels), static_cast<int64_t>(c.maxTunnels),
                            c.ownerId, static_cast<int64_t>(c.enable ? 1 : 0), now, now}),
         std::move(callback));
@@ -137,7 +117,7 @@ void VpnRepository::UpdateConfig(const VpnConfig &c, RepositoryCallback<int64_t>
     ExecuteForCount(
         DatabaseStatement("UPDATE vpn_configs SET name = ?, host = ?, port = ?, country = ?, protocols = ?, sni = ?, header = ?, "
                           "udp_over_tcp = ?, min_tunnels = ?, max_tunnels = ?, enable = ?, updated_at = ? WHERE id = ? AND owner_id = ?",
-                          {c.name, c.host, static_cast<int64_t>(c.port), c.country, JoinProtocols(c.protocols), c.sni, BinaryText::ToBase64(c.header),
+                          {c.name, c.host, static_cast<int64_t>(c.port), c.country, c.protocol, c.sni, BinaryText::ToBase64(c.header),
                            static_cast<int64_t>(c.udpOverTcp ? 1 : 0), static_cast<int64_t>(c.minTunnels), static_cast<int64_t>(c.maxTunnels),
                            static_cast<int64_t>(c.enable ? 1 : 0), Now(), c.id, c.ownerId}),
         std::move(callback));

@@ -90,7 +90,7 @@ export default {
         cfgId.value = c.id
         const plain = !c.headerText.includes('\\x')
         Object.assign(cfg, {
-          name: c.name, host: c.host, port: c.port, country: c.country, protocol: c.protocols[0] || 'tcp',
+          name: c.name, host: c.host, port: c.port, country: c.country, protocol: c.protocol,
           sni: c.sni, udpOverTcp: c.udpOverTcp, minTunnels: c.minTunnels, maxTunnels: c.maxTunnels, enable: c.enable,
           headerFormat: plain ? 'text' : 'hex', headerValue: plain ? c.headerText : c.headerHex,
         })
@@ -122,7 +122,7 @@ export default {
     async function saveConfig() {
       if (!cfg.name.trim() || !cfg.host.trim()) return notify.error('The name and the host are required.')
       const body = {
-        name: cfg.name.trim(), host: cfg.host.trim(), port: Number(cfg.port), country: cfg.country.trim().toUpperCase(), protocols: [cfg.protocol],
+        name: cfg.name.trim(), host: cfg.host.trim(), port: Number(cfg.port), country: cfg.country.trim().toUpperCase(), protocol: cfg.protocol,
         sni: cfg.sni.trim(), udpOverTcp: cfg.udpOverTcp, minTunnels: Number(cfg.minTunnels), maxTunnels: Number(cfg.maxTunnels),
         enable: cfg.enable, header: cfg.headerValue === '' ? null : { format: cfg.headerFormat, value: cfg.headerValue },
       }
@@ -212,7 +212,7 @@ export default {
               </td>
               <td><span :title="c.country">{{ flagOf(c.country) }}</span> {{ c.name }}<small v-if="c.country" class="text-muted ms-1">{{ c.country }}</small></td>
               <td>{{ c.host }}:{{ c.port }}<small v-if="c.sni" class="d-block text-muted">Host/SNI {{ c.sni }}</small></td>
-              <td><span v-for="p in c.protocols" :key="p" class="badge bg-secondary me-1">{{ p.toUpperCase() }}</span><span v-if="c.udpOverTcp" class="badge bg-info" title="UDP over TCP">UoT</span></td>
+              <td><span class="badge bg-secondary me-1">{{ c.protocol.toUpperCase() }}</span><span v-if="c.udpOverTcp" class="badge bg-info" title="UDP over TCP">UoT</span></td>
               <td>{{ c.minTunnels }} – {{ c.maxTunnels }}</td>
               <td>{{ c.headerSize ? c.headerSize + ' B' : '—' }}</td>
               <td><SwitchToggle :model-value="c.enable" @update:model-value="toggleConfig(c, $event)" /></td>

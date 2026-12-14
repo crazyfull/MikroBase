@@ -442,9 +442,9 @@ static void TestServices()
     Check(sync.status == 401 && sync.json.Get("code").AsString() == "invalid_credentials", "vpn: a user of another seller is refused on this domain");
 
     // ---- a VPN server: one protocol, [crlf] / [host] in the header are replaced for the app, the panel keeps the text
-    r = shop.Post("/api/vpn/configs", R"({"name":"X","host":"x.test","port":443,"protocols":["tcp","tls"]})");
-    Check(r.status == 400, "vpn: a server has one protocol");
-    r = shop.Post("/api/vpn/configs", R"({"name":"X","host":"x.test","port":443,"protocols":["tcp"],"sni":"cdn.x.test",)"
+    r = shop.Post("/api/vpn/configs", R"({"name":"X","host":"x.test","port":443,"protocol":"udp"})");
+    Check(r.status == 400, "vpn: the protocol is tcp or tls");
+    r = shop.Post("/api/vpn/configs", R"({"name":"X","host":"x.test","port":443,"protocol":"tcp","sni":"cdn.x.test",)"
                                       R"("header":{"format":"text","value":"GET / HTTP/1.1[CRLF]Host: [host][crlf][crlf]"}})");
     Check(r.status == 201, "vpn: the server is created");
     sync = appNew.Post("/api/client/v1/sync", R"({"username":"carl","password":"same"})");

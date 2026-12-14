@@ -161,8 +161,8 @@ Tell the server that notices were actually **shown** to the user, so it can enfo
 | `host`        | string    | Server domain or IP address to connect to.                                                                                     |
 | `port`        | number    | TCP port, 1–65535.                                                                                                             |
 | `country`     | string    | ISO 3166-1 alpha-2 in capitals (`"DE"`), or `""`. **Replace it with the flag icon** in the UI (see below). Never show the letters when you can draw the flag. |
-| `protocols`   | string[]  | Exactly one element: `"tcp"` (plain TCP) or `"tls"` (TLS inside TCP). Use that transport; do not try the other one. |
-| `sni`         | string    | "Host / SNI" name. With `tls` it is the TLS server name (SNI) of the handshake; empty = use `host`. The server has already put it into `header` where the seller wrote `[host]`, so the app does not substitute anything. |
+| `protocol`    | string    | `"tcp"` (plain TCP) or `"tls"` (TLS inside TCP). Exactly one value: use that transport, do not try the other one.   |
+| `sni`         | string    | "Host / SNI" name. With `tls` it is the TLS server name (SNI) of the handshake (empty = use `host`); with `tcp` the app does not use it directly. The server has already put it into `header` where the seller wrote `[host]`, so the app does not substitute anything. |
 | `header`      | string    | **Base64** of the handshake bytes (see below), with `[crlf]` / `[host]` already replaced by the server. Empty string = no header. |
 | `udpOverTcp`  | boolean   | `true` = tunnel UDP traffic over this TCP/TLS connection ("enable UDP over TCP").                                              |
 | `minTunnels`  | number    | Minimum number of parallel tunnels (connections) to keep open, ≥ 1.                                                            |
@@ -266,7 +266,7 @@ minutes. Never send more than one `sync` per 10 seconds.
 
 ### 7.6 Connecting (summary)
 
-Pick a config (the user's choice or the first). Open TCP to `host:port`; if `protocols[0]` is `tls`, start TLS with SNI = `sni` or
+Pick a config (the user's choice or the first). Open TCP to `host:port`; if `protocol` is `"tls"`, start TLS with SNI = `sni` or
 `host`; send the `header` bytes (if not empty); continue with the tunnel protocol. Keep between `minTunnels` and
 `maxTunnels` parallel tunnels; when `udpOverTcp` is true carry UDP in the tunnel. Use `settings.dns` as the tunnel's DNS
 when it is not empty.
@@ -292,7 +292,7 @@ Content-Type: application/json
 {"ok":true,"data":{"etag":"v1-9a1c2e3d4b5f6071","serverTime":1765000000,"changed":true,
  "account":{"username":"ali","enable":true,"sharedUsers":1,"profiles":[]},
  "settings":{"dns":"1.1.1.1","refreshIntervalSeconds":1800},
- "configs":[{"id":3,"name":"Berlin","host":"de1.example.com","port":443,"country":"DE","protocols":["tls"],
+ "configs":[{"id":3,"name":"Berlin","host":"de1.example.com","port":443,"country":"DE","protocol":"tls",
    "sni":"cdn.example.com","header":"R0VUIC8gSFRUUC8xLjENCg0K","udpOverTcp":true,"minTunnels":2,"maxTunnels":8}],
  "notices":[{"id":12,"title":"Welcome","body":"**Hello** 👋 see [our channel](https://t.me/example)","format":"markdown",
    "direction":"auto","maxViews":3,"endsAt":0}]}}

@@ -92,22 +92,13 @@ bool VpnController::ReadConfig(const std::shared_ptr<ApiCall> &call, VpnConfig &
         return false;
     }
 
-    const JsonValue &protocols = call->body.Get("protocols");
-    if (creating || call->body.Has("protocols")) {
-        if (!protocols.IsArray() || protocols.Size() != 1) {
-            call->Fail(400, "'protocols' must be a list with one protocol: 'tcp' or 'tls'");
+    if (creating || call->body.Has("protocol")) {
+        const JsonValue &protocol = call->body.Get("protocol");
+        if (!protocol.IsString() || (protocol.AsString() != "tcp" && protocol.AsString() != "tls")) {
+            call->Fail(400, "'protocol' must be \"tcp\" or \"tls\"");
             return false;
         }
-        std::vector<std::string> list;
-        for (size_t i = 0; i < protocols.Size(); ++i) {
-            const std::string &p = protocols.At(i).AsString();
-            if ((p != "tcp" && p != "tls") || std::find(list.begin(), list.end(), p) != list.end()) {
-                call->Fail(400, "'protocols' can hold 'tcp' or 'tls'");
-                return false;
-            }
-            list.push_back(p);
-        }
-        c.protocols = list;
+        c.protocol = protocol.AsString();
     }
 
     // The header: {"format": "text" | "hex" | "base64", "value": "..."}; "text" understands \r \n \t \0 \\ and \xHH. null / "" = none.

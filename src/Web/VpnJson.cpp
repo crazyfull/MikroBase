@@ -23,14 +23,6 @@ JsonValue VpnJson::SettingsPanel(const VpnSettings &settings)
     return json;
 }
 
-static JsonValue Protocols(const VpnConfig &config)
-{
-    JsonValue list = JsonValue::MakeArray();
-    for (const std::string &p : config.protocols)
-        list.Push(p);
-    return list;
-}
-
 // The names a seller can write in the header: [crlf] becomes a CR LF pair, [host] the Host / SNI name of the config (the
 // host of the server when none is set). Case does not matter. The panel keeps and shows the header as it was typed.
 std::string VpnJson::ExpandHeader(const VpnConfig &config)
@@ -67,7 +59,7 @@ JsonValue VpnJson::ConfigClient(const VpnConfig &config)
     json.Set("host", config.host);
     json.Set("port", config.port);
     json.Set("country", config.country);
-    json.Set("protocols", Protocols(config));
+    json.Set("protocol", config.protocol);
     json.Set("sni", config.sni);
     json.Set("header", BinaryText::ToBase64(ExpandHeader(config)));
     json.Set("udpOverTcp", config.udpOverTcp);
@@ -84,7 +76,7 @@ JsonValue VpnJson::ConfigPanel(const VpnConfig &config)
     json.Set("host", config.host);
     json.Set("port", config.port);
     json.Set("country", config.country);
-    json.Set("protocols", Protocols(config));
+    json.Set("protocol", config.protocol);
     json.Set("sni", config.sni);
     json.Set("headerBase64", BinaryText::ToBase64(config.header));
     json.Set("headerHex", BinaryText::ToHex(config.header));
