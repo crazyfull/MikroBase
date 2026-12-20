@@ -13,6 +13,7 @@ const std::vector<DatabaseTable> &DatabaseTables()
         {"member_traffic", {"id", "owner_id", "period_start", "period_end", "download_bytes", "upload_bytes"}, true, "owner_id = ?"},
         {"radius_stats", {"bucket", "owner_id", "auth_requests", "auth_accepts", "auth_rejects", "acct_requests", "bad_requests",
                           "download_bytes", "upload_bytes"}, false, "owner_id = ?"},
+        {"client_stats", {"bucket", "owner_id", "platform", "os_version", "app_version", "core_version", "requests"}, false, "owner_id = ?"},
         {"profiles", {"id", "owner_id", "name", "name_for_users", "validity_seconds", "start_with", "download_limit",
                       "upload_limit", "total_limit", "rate_limit"}, true, "owner_id = ?"},
         {"users", {"id", "owner_id", "username", "password", "shared_users", "enable", "description", "phone", "email", "telegram",

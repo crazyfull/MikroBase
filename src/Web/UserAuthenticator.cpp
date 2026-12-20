@@ -124,4 +124,16 @@ void UserAuthenticator::CheckOwner(const std::shared_ptr<ApiCall> &, const User 
     });
 }
 
+void UserAuthenticator::SetPassword(WebContext &context, const User &user, const std::string &fresh, const std::string &keepToken,
+                                    std::function<void(RepositoryResult<int64_t> &&)> done)
+{
+    WebContext *ctx = &context;
+    const int64_t userId = user.id;
+    context.users.ChangePassword(user.ownerId, userId, fresh, [ctx, userId, keepToken, done](RepositoryResult<int64_t> &&result) {
+        if (result.ok)
+            ctx->userTokens.RemoveUser(userId, keepToken);
+        done(std::move(result));
+    });
+}
+
 } // namespace mikrobase

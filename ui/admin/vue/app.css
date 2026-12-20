@@ -105,3 +105,8 @@ tr.disabled > td a { color: #6c7293; }
 .help-pop { position: fixed; z-index: 2000; padding: .6rem .8rem; font-size: .85rem; font-weight: normal; line-height: 1.45; white-space: pre-line;
   background: var(--mk-base-color, #20232b); color: var(--mk-font-high-color, #e6e6e6); border: 1px solid rgba(128, 128, 128, .5); border-radius: .4rem;
   box-shadow: 0 .4rem 1.2rem rgba(0, 0, 0, .35); text-transform: none; }
+
+/* the colors of the series of the app request history (up to 8 kinds of clients) */
+.text-c1 { color: #4dabf7 !important; } .text-c2 { color: #51cf66 !important; } .text-c3 { color: #fcc419 !important; }
+.text-c4 { color: #ff6b6b !important; } .text-c5 { color: #cc5de8 !important; } .text-c6 { color: #20c997 !important; }
+.text-c7 { color: #ff922b !important; } .text-c8 { color: #748ffc !important; }

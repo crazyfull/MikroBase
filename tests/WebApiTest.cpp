@@ -454,6 +454,36 @@ static void TestServices()
     r = shop.Get("/api/vpn");
     Check(r.json.Get("data").Get("configs").At(0).Get("headerText").AsString().find("[CRLF]") != std::string::npos, "vpn: the panel shows the header as it was typed");
 
+    // ---- the connections of the user (paged, newest first) and the password, through the app API
+    DatabaseResult carlRow = db.Execute(DatabaseStatement("SELECT id FROM users WHERE owner_id = ? AND username = 'carl'", {seller2Id}));
+    const int64_t carlId = carlRow.Ok() ? carlRow.At(0, 0).AsInt64() : 0;
+    for (int i = 0; i < 5; ++i)
+        db.Execute(DatabaseStatement("INSERT INTO sessions(owner_id, user_id, router_id, username, acct_session_id, framed_ip, started_at, last_update, "
+                                     "ended_at, download_bytes, upload_bytes, terminate_cause, active) VALUES(?, ?, ?, 'carl', ?, '10.1.1.1', ?, ?, ?, 100, 50, 'User-Request', ?)",
+                                     {seller2Id, carlId, routerId, "acct" + std::to_string(i), int64_t(1000 + i * 100), int64_t(1050 + i * 100),
+                                      i == 4 ? int64_t(0) : int64_t(1050 + i * 100), int64_t(i == 4 ? 1 : 0)}));
+    page = appNew.Post("/api/client/v1/sessions", R"({"username":"carl","password":"same","limit":2})");
+    Check(page.status == 200 && page.json.Get("data").Get("sessions").Size() == 2 &&
+              page.json.Get("data").Get("sessions").At(0).Get("active").AsBool() &&
+              page.json.Get("data").Get("sessions").At(0).Get("endedAt").AsInt() == 0, "sessions: the newest come first, an online one has no end");
+    const int64_t next = page.json.Get("data").Get("nextBefore").AsInt();
+    Check(next > 0, "sessions: another page follows");
+    page = appNew.Post("/api/client/v1/sessions", R"({"username":"carl","password":"same","limit":10,"before":)" + std::to_string(next) + "}");
+    Check(page.status == 200 && page.json.Get("data").Get("sessions").Size() == 3 && page.json.Get("data").Get("nextBefore").AsInt() == 0 &&
+              page.json.Get("data").Get("sessions").At(0).Get("durationSeconds").AsInt() == 50, "sessions: the last page ends with nextBefore 0");
+    sync = appNew.Post("/api/client/v1/sync", R"({"username":"carl","password":"same"})");
+    Check(sync.json.Get("data").Get("account").Get("onlineSessions").AsInt() == 1, "sync: the number of online sessions");
+    Check(appNew.Post("/api/client/v1/sessions", R"({"username":"carl","password":"wrong"})").status == 401, "sessions: the password is checked");
+
+    Check(appNew.Post("/api/client/v1/password", R"({"username":"carl","password":"same","newPassword":"abc"})").json.Get("code").AsString() == "weak_password",
+          "password: a short new password is refused");
+    Check(appNew.Post("/api/client/v1/password", R"({"username":"carl","password":"nope","newPassword":"newpass1"})").status == 401, "password: the old one must be right");
+    Check(appNew.Post("/api/client/v1/password", R"({"username":"carl","password":"same","newPassword":"newpass1"})").status == 200, "password: changed");
+    Check(appNew.Post("/api/client/v1/sync", R"({"username":"carl","password":"same"})").status == 401, "password: the old one does not work any more");
+    Check(appNew.Post("/api/client/v1/sync", R"({"username":"carl","password":"newpass1"})").status == 200, "password: the new one works");
+    Check(shopPortal.Post("/api/login", R"({"username":"carl","password":"newpass1"})").status == 200, "password: the portal takes it too");
+    appNew.Post("/api/client/v1/password", R"({"username":"carl","password":"newpass1","newPassword":"same"})");   // for the tests that follow
+
     // ---- a disabled owner: its routers leave RADIUS, nobody of it can sign in
     r = seller.Post("/api/routers", R"({"name":"sr","address":"10.9.9.9","secret":"s"})");
     Check(r.status == 201, "owner router created");

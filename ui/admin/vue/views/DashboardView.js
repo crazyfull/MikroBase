@@ -19,7 +19,7 @@ export default {
     const auth = useAuthStore()
     const tick = ref(0)
     const tab = ref('overview')
-    const tabs = computed(() => [{ key: 'overview', label: 'Overview' }, { key: 'radius', label: 'RADIUS traffic' }, ...(auth.isMainOwner ? [{ key: 'server', label: 'Server' }] : [])])
+    const tabs = computed(() => [{ key: 'overview', label: 'Overview' }, { key: 'radius', label: 'RADIUS traffic' }, { key: 'app', label: 'App requests' }, ...(auth.isMainOwner ? [{ key: 'server', label: 'Server' }] : [])])
     const stats = ref(null)
     const updatedAt = ref('')
     const loading = ref(false)
@@ -146,6 +146,7 @@ export default {
         </div>
       </template>
       <StatsCharts v-if="tab === 'radius'" section="radius" :tick="tick" />
+      <StatsCharts v-else-if="tab === 'app'" section="app" :tick="tick" />
       <StatsCharts v-else-if="tab === 'server' && auth.isMainOwner" section="server" :tick="tick" />
       <div v-else-if="loading && !stats" class="text-center text-muted py-5">Loading statistics...</div>
       </AppTabs>

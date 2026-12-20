@@ -5,6 +5,7 @@
 #include <map>
 #include <vector>
 
+#include "Metrics/ClientStats.h"
 #include "Metrics/SystemSampler.h"
 #include "Models/Metrics.h"
 #include "RepositoryBase.h"
@@ -36,6 +37,13 @@ public:
     void SaveRadiusBatch(const RadiusBatch &batch, RepositoryCallback<int64_t> callback);
     void SaveServerBatch(const std::vector<ServerSample> &samples, RepositoryCallback<int64_t> callback);
 
+    // The requests of the app API (see ClientStats): counted in memory, saved with FlushClients (the timer calls it).
+    void RecordClient(int64_t ownerId, const ClientInfo &info);
+    void FlushClients();
+    void SaveClientBatch(const std::vector<ClientRow> &rows, RepositoryCallback<int64_t> callback);
+    // The requests per client over the time; points of `step` seconds (a multiple of kClientStatsBucket). ownerId 0 = every member.
+    void QueryClients(int64_t ownerId, int64_t from, int64_t to, int64_t step, RepositoryCallback<std::vector<ClientRow>> callback);
+
     // How finely the history is kept (seconds); changed live from the settings.
     int RadiusInterval() const { return m_radiusInterval; }
     int ServerInterval() const { return m_serverInterval; }
@@ -43,6 +51,7 @@ public:
     void SetServerInterval(int seconds) { m_serverInterval = seconds < 1 ? 1 : seconds; }
 
 private:
+    ClientStats m_clients;
     std::atomic<int> m_radiusInterval{60};
     std::atomic<int> m_serverInterval{5};
 };

@@ -62,9 +62,9 @@ static void TestSchema(Database &db)
     std::string error;
     const bool migrated = migrator.Migrate(error);
     Check(migrated, "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 9, "schema version is 9");
+    Check(migrator.CurrentVersion(error) == 10, "schema version is 10");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 9, "schema version is still 9");
+    Check(migrator.CurrentVersion(error) == 10, "schema version is still 10");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -617,6 +617,52 @@ static void TestVpn(Database &db, int64_t ownerA, int64_t ownerB)
     Check(Await<int64_t>([&](auto cb) { users.Delete(ownerA, userId, cb); }).ok, "the test user is removed again");
 }
 
+static void TestClientStats(Database &db, int64_t ownerA, int64_t ownerB)
+{
+    g_label = "client stats";
+    // what a client may say about itself: cleaned and bounded
+    JsonValue body = JsonValue::MakeObject();
+    body.Set("platform", "  Android\n");
+    body.Set("osVersion", std::string("Android 14 (API 34)\x01"));
+    body.Set("appVersion", std::string(100, 'x'));
+    body.Set("coreVersion", 5);
+    ClientInfo cleaned = ClientStats::InfoFrom(body);
+    Check(cleaned.platform == "android" && cleaned.osVersion == "Android 14 (API 34)" && cleaned.appVersion.size() == 48 &&
+              cleaned.coreVersion.empty(), "client texts are cleaned and cut");
+
+    ClientStats collector;
+    ClientInfo a; a.platform = "android"; a.appVersion = "1.0"; a.coreVersion = "2.0";
+    ClientInfo b = a; b.appVersion = "1.1";
+    collector.Record(ownerA, 1000, a);
+    collector.Record(ownerA, 1100, a);          // the same 5 minutes
+    collector.Record(ownerA, 1100, b);
+    collector.Record(ownerB, 1300, a);          // the next 5 minutes
+    std::vector<ClientRow> taken = collector.Take();
+    int64_t sum = 0;
+    for (const ClientRow &row : taken)
+        sum += row.requests;
+    Check(taken.size() == 3 && sum == 4 && collector.Take().empty(), "requests are counted per owner, period and client; Take empties it");
+
+    // saved in the database, added up, asked for per step
+    MetricsRepository metrics(db);
+    const int64_t now = static_cast<int64_t>(std::time(nullptr));
+    const int64_t b0 = now / 3600 * 3600 - 7200;
+    std::vector<ClientRow> rows(3);
+    rows[0].bucket = b0;       rows[0].ownerId = ownerA; rows[0].info = a; rows[0].requests = 5;
+    rows[1].bucket = b0 + 300; rows[1].ownerId = ownerA; rows[1].info = a; rows[1].requests = 3;
+    rows[2].bucket = b0;       rows[2].ownerId = ownerB; rows[2].info = b; rows[2].requests = 2;
+    Check(Await<int64_t>([&](auto cb) { metrics.SaveClientBatch(rows, cb); }).ok, "client history saved");
+    Await<int64_t>([&](auto cb) { metrics.SaveClientBatch(rows, cb); });         // the same periods: the numbers add up
+    auto all = Await<std::vector<ClientRow>>([&](auto cb) { metrics.QueryClients(0, b0, b0 + 600, 600, cb); });
+    int64_t forA = 0, forB = 0;
+    for (const ClientRow &row : all.value)
+        (row.info.appVersion == "1.0" ? forA : forB) += row.requests;
+    Check(all.ok && all.value.size() == 2 && forA == 16 && forB == 4, "all members: two clients, the periods of one step are summed: " + all.error);
+    auto own = Await<std::vector<ClientRow>>([&](auto cb) { metrics.QueryClients(ownerB, b0, b0 + 600, 300, cb); });
+    Check(own.ok && own.value.size() == 1 && own.value[0].info.appVersion == "1.1" && own.value[0].requests == 4, "one member sees only its own");
+    Check(Await<int64_t>([&](auto cb) { metrics.Prune(1, 1, cb); }).ok, "old history is pruned");
+}
+
 static void RunAll(Database &db)
 {
     TestSchema(db);
@@ -624,6 +670,7 @@ static void RunAll(Database &db)
     const int64_t sellerId = TestOwners(db, mainOwnerId);
     TestRouters(db, sellerId, mainOwnerId);
     TestMetrics(db, sellerId, mainOwnerId);        // before the users test: it deletes the seller
+    TestClientStats(db, sellerId, mainOwnerId);
     TestBinaryText();
     TestOwnerSites(db, sellerId, mainOwnerId);
     TestVpn(db, sellerId, mainOwnerId);
@@ -668,10 +715,10 @@ int main()
         Check(opened, "open database: " + error);
         if (opened) {
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS vpn_notice_views, vpn_notices, vpn_configs, vpn_settings, owner_sites, server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS client_stats, vpn_notice_views, vpn_notices, vpn_configs, vpn_settings, owner_sites, server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
             RunAll(db);
             db.Execute(DatabaseStatement::Script(
-                "DROP TABLE IF EXISTS vpn_notice_views, vpn_notices, vpn_configs, vpn_settings, owner_sites, server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
+                "DROP TABLE IF EXISTS client_stats, vpn_notice_views, vpn_notices, vpn_configs, vpn_settings, owner_sites, server_stats, radius_stats, cloud_log, member_traffic, router_stats, sessions, user_profiles, profiles, routers, users, owners, settings, schema_migrations CASCADE"));
         }
         db.Close();
     } else {

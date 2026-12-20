@@ -9,6 +9,8 @@ app does everything else by calling this API. Follow every rule below literally;
 * [3. Common rules](#3-common-rules)
 * [4. `POST sync` — sign in and get everything](#4-post-apiclientv1sync)
 * [5. `POST notices/seen` — count shown notices](#5-post-apiclientv1noticesseen)
+* [5a. `POST sessions` — connection history](#5a-post-apiclientv1sessions)
+* [5b. `POST password` — change the password](#5b-post-apiclientv1password)
 * [6. Data reference](#6-data-reference)
 * [7. What the app MUST do (state machine)](#7-what-the-app-must-do)
 * [8. Examples](#8-examples)
@@ -58,6 +60,11 @@ Rules:
     on the text.
 * Time values are Unix seconds (UTC). `serverTime` in the answer is the server clock; use it, not the phone clock, when
   you compare with `endsAt`.
+* **Client info (send it in every request body, all four optional):** `platform` (`"android"`, `"ios"`, ...), `osVersion` (for
+  example `"Android 14 (API 34)"`), `appVersion` and `coreVersion` (the version of ArsPandCore). The panel shows the number
+  of requests per platform / OS / app / core version in **Dashboard → App requests**, so the seller knows which versions
+  are in use. Plain text, at most 48 characters each (more is cut, control characters are removed); a missing field shows as
+  "unknown". Only requests of users that signed in are counted. The fields do not change the answer.
 * Request timeout: use 15–20 s. Do not retry in a tight loop (see 7.4).
 
 ### Error codes
@@ -69,6 +76,7 @@ Rules:
 | 401  | `invalid_credentials` | Username or password is wrong (or unknown for this domain)           | **delete the saved configs and settings** (see 7.3)    |
 | 403  | `account_disabled`    | The customer was switched off by the seller                          | keep the saved data, show the `error` text             |
 | 409  | `seller_required`     | The URL is a shared address and several sellers have this username   | ask the user for the seller name, resend with `seller` |
+| 400  | `weak_password`       | (`password` only) the new password is not 4 to 64 characters         | show the message, ask for another one                  |
 | 429  | `too_many_attempts`   | Too many wrong passwords from this IP+username                       | keep data, wait several minutes                        |
 | 5xx  | –                     | Server problem                                                       | keep data, retry later                                 |
 | –    | –                     | Network error / timeout / TLS error / non-JSON answer                | keep data, retry later                                 |
@@ -111,6 +119,7 @@ Authenticates the user and returns the account state plus (when changed) setting
       "username": "ali",
       "enable": true,
       "sharedUsers": 1,
+      "onlineSessions": 1,
       "profiles": [ { "...": "see 6.4" } ]
     },
     "settings": { "dns": "1.1.1.1", "refreshIntervalSeconds": 1800 },
@@ -120,7 +129,8 @@ Authenticates the user and returns the account state plus (when changed) setting
 }
 ```
 
-* `account` is **always** present and changes all the time (remaining volume / time). It is **not** part of the `etag`.
+* `account` is **always** present and changes all the time (remaining volume / time, `onlineSessions` = how many connections of
+  this user are online right now). It is **not** part of the `etag`.
 * `changed` is `true` when the `etag` you sent differs from the current one. Only then `settings`, `configs` and `notices`
   are present. When `changed` is `false` those three keys are **absent**: keep what you have.
 * After a `changed: true` answer, **replace** the whole stored list of configs, the settings and the notices with the new
@@ -142,6 +152,55 @@ Tell the server that notices were actually **shown** to the user, so it can enfo
 * Call it **once per display** (see 7.5). If the call fails, store the ids and send them with the next successful
   connection; do not show the notice again meanwhile in the same app run.
 * The following `sync` will no longer contain a notice whose `maxViews` was reached.
+
+## 5a. `POST /api/client/v1/sessions`
+
+The connection history of the user (the RADIUS sessions), newest first, in pages. Call it **only when the user opens that
+screen** — never in the background and never as part of the refresh.
+
+```json
+{ "username": "ali", "password": "secret", "limit": 50, "before": 0, "seller": "shopa" }
+```
+
+| Field    | Type   | Notes                                                                                              |
+|----------|--------|----------------------------------------------------------------------------------------------------|
+| `limit`  | number | 1–100, default 50.                                                                                 |
+| `before` | number | `0` / absent = the first page; otherwise the `nextBefore` of the previous answer.                  |
+
+Response `200`:
+
+```json
+{"ok":true,"data":{"serverTime":1765000000,"nextBefore":8812,"sessions":[
+  {"id":8830,"active":true,"startedAt":1764990000,"endedAt":0,"durationSeconds":10000,"framedIp":"10.1.1.7",
+   "downloadBytes":123456789,"uploadBytes":2345678,"terminateCause":""}]}}
+```
+
+* `active: true` = online now (`endedAt` is `0`, `durationSeconds` counts up to `serverTime`).
+* `nextBefore` is `0` on the last page, otherwise send it as `before` to get the next (older) page. Do not compute it yourself.
+* `downloadBytes` / `uploadBytes` are from the user's point of view. `terminateCause` is the RADIUS cause (for example
+  `User-Request`, `Session-Timeout`, `Lost-Carrier`) and is empty while the session is online.
+* Same authentication and errors as `sync`. Not counted in `etag`; nothing to save in the app.
+
+## 5b. `POST /api/client/v1/password`
+
+The user changes its own password.
+
+```json
+{ "username": "ali", "password": "old-secret", "newPassword": "new-secret", "seller": "shopa" }
+```
+
+* Response `200`: `{"ok":true}`. Errors: `401 invalid_credentials` (the old password is wrong), `400 weak_password` (the new one
+  is not 4 to 64 characters), `429`, `409 seller_required` as in `sync`.
+* `password` is the **saved** password of the account. If the app asks the user to type the current password (recommended), it compares
+  it with the saved one locally and shows its own error; it never sends a typed-in value that differs from the saved one, so a `401`
+  here has the same meaning as in `sync` (section 7.3).
+* **After `200` the app MUST replace the saved password with the new one** (secure storage) before anything else.
+* If the request ends without an answer (timeout, connection lost) the result is unknown: call `sync` with the **new** password
+  first; `200` means it was changed (keep the new one); `401` means it was not, so keep the old one and let the user retry.
+* The password is also the user's password for every other service of the seller (for example the Wi-Fi / hotspot login): tell
+  the user that it changes everywhere. Other devices that still send the old password get `401 invalid_credentials` on their next
+  `sync`, which deletes their configs (section 7.3) until the user types the new password there.
+* The user's sessions in the web portal are closed.
 
 ## 6. Data reference
 

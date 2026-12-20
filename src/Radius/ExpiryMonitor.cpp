@@ -79,6 +79,7 @@ void ExpiryMonitor::HistoryTick()
 
 void ExpiryMonitor::FlushHistory()
 {
+    m_context.metrics->FlushClients();
     if (!m_pendingRadius.empty()) {
         MetricsRepository::RadiusBatch batch;
         batch.swap(m_pendingRadius);

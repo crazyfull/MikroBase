@@ -125,6 +125,21 @@ INSERT INTO owner_sites(owner_id, kind, host, path, created_at)
     SELECT id, 'portal', portal_host, portal_path, created_at FROM owners WHERE portal_host <> '' OR portal_path <> '';
 )SQL";
 
+// How many requests the app API gets, per kind of client (platform, system, app and core version), per 5 minutes.
+static const char *ClientStatsSchema = R"SQL(
+CREATE TABLE client_stats (
+    bucket BIGINT NOT NULL,
+    owner_id BIGINT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL DEFAULT '',
+    os_version TEXT NOT NULL DEFAULT '',
+    app_version TEXT NOT NULL DEFAULT '',
+    core_version TEXT NOT NULL DEFAULT '',
+    requests BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (bucket, owner_id, platform, os_version, app_version, core_version)
+);
+CREATE INDEX idx_client_stats_owner ON client_stats(owner_id, bucket);
+)SQL";
+
 // Customer contact data, traffic of both directions together, totals per user, statistics per router.
 static const char *UserDataSchema = R"SQL(
 ALTER TABLE users RENAME COLUMN comment TO description;
@@ -281,6 +296,7 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {7, "radius and server statistics history", StatsHistorySchema},
         {8, "vpn app: settings, configs, notices", VpnSchema},
         {9, "several panel / portal addresses per owner", OwnerSiteListSchema},
+        {10, "history of the requests of the app API", ClientStatsSchema},
     };
     return migrations;
 }

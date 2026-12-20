@@ -33,6 +33,8 @@ public:
 
     // Newest sessions of one user, for the panel.
     void ListByUser(int64_t ownerId, int64_t userId, int64_t limit, RepositoryCallback<std::vector<SessionRecord>> callback);
+    // The newest first; `beforeId` > 0 continues after the last row of the previous page (ids only grow, so no offset is needed).
+    void ListByUserBefore(int64_t ownerId, int64_t userId, int64_t beforeId, int64_t limit, RepositoryCallback<std::vector<SessionRecord>> callback);
 
     // The owner's sessions that are online now / the newest sessions (online or ended), for the panel.
     void ListActiveByOwner(int64_t ownerId, int64_t limit, int64_t offset, RepositoryCallback<std::vector<SessionRecord>> callback);

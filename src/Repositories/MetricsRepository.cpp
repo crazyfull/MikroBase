@@ -147,12 +147,66 @@ void MetricsRepository::QueryServer(int64_t from, int64_t to, int64_t step, Repo
         std::move(callback));
 }
 
+void MetricsRepository::RecordClient(int64_t ownerId, const ClientInfo &info)
+{
+    m_clients.Record(ownerId, Now(), info);
+}
+
+void MetricsRepository::FlushClients()
+{
+    std::vector<ClientRow> rows = m_clients.Take();
+    if (!rows.empty())
+        SaveClientBatch(rows, [](RepositoryResult<int64_t> &&) {});
+}
+
+void MetricsRepository::SaveClientBatch(const std::vector<ClientRow> &rows, RepositoryCallback<int64_t> callback)
+{
+    auto statements = std::make_shared<std::vector<DatabaseStatement>>();
+    for (const ClientRow &r : rows)
+        statements->push_back(DatabaseStatement(
+            "INSERT INTO client_stats (bucket, owner_id, platform, os_version, app_version, core_version, requests) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (bucket, owner_id, platform, os_version, app_version, core_version) DO UPDATE SET "
+            "requests = client_stats.requests + excluded.requests",
+            {r.bucket, r.ownerId, r.info.platform, r.info.osVersion, r.info.appVersion, r.info.coreVersion, r.requests}));
+    RunAll(m_database, statements, std::move(callback));
+}
+
+void MetricsRepository::QueryClients(int64_t ownerId, int64_t from, int64_t to, int64_t step, RepositoryCallback<std::vector<ClientRow>> callback)
+{
+    if (step < kClientStatsBucket)
+        step = kClientStatsBucket;
+    std::string sql = "SELECT (bucket / CAST(? AS BIGINT)) * CAST(? AS BIGINT) AS t, platform, os_version, app_version, core_version, "
+                      "SUM(requests) FROM client_stats WHERE bucket >= ? AND bucket < ?";
+    std::vector<DatabaseValue> params = {step, step, from, to};
+    if (ownerId != 0) {
+        sql += " AND owner_id = ?";
+        params.push_back(ownerId);
+    }
+    sql += " GROUP BY 1, 2, 3, 4, 5 ORDER BY 1";
+    QueryRows<ClientRow>(DatabaseStatement(sql, params),
+                         [ownerId](const DatabaseResult &r, size_t i) {
+                             ClientRow row;
+                             row.bucket = r.At(i, 0).AsInt64();
+                             row.ownerId = ownerId;
+                             row.info.platform = r.At(i, 1).AsString();
+                             row.info.osVersion = r.At(i, 2).AsString();
+                             row.info.appVersion = r.At(i, 3).AsString();
+                             row.info.coreVersion = r.At(i, 4).AsString();
+                             row.requests = r.At(i, 5).AsInt64();
+                             return row;
+                         },
+                         std::move(callback));
+}
+
 void MetricsRepository::Prune(int radiusDays, int serverDays, RepositoryCallback<int64_t> callback)
 {
     const int64_t now = Now();
     auto statements = std::make_shared<std::vector<DatabaseStatement>>();
     if (radiusDays > 0)
+    {
         statements->push_back(DatabaseStatement("DELETE FROM radius_stats WHERE bucket < ?", {now - static_cast<int64_t>(radiusDays) * 86400}));
+        statements->push_back(DatabaseStatement("DELETE FROM client_stats WHERE bucket < ?", {now - static_cast<int64_t>(radiusDays) * 86400}));
+    }
     if (serverDays > 0)
         statements->push_back(DatabaseStatement("DELETE FROM server_stats WHERE at < ?", {now - static_cast<int64_t>(serverDays) * 86400}));
     RunAll(m_database, statements, std::move(callback));

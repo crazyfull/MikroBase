@@ -35,6 +35,12 @@ public:
     void Authenticate(const std::shared_ptr<ApiCall> &call, const std::string &username, const std::string &password,
                       const std::string &seller, Done done);
 
+    // The new password of an end user (the portal and the app use it): stores it and signs the user out of the portal on the
+    // other devices (`keepToken` stays). The rule for a new password is the same everywhere: 4 to 64 characters.
+    static bool ValidNewPassword(const std::string &password) { return password.size() >= 4 && password.size() <= 64; }
+    static void SetPassword(WebContext &context, const User &user, const std::string &fresh, const std::string &keepToken,
+                            std::function<void(RepositoryResult<int64_t> &&)> done);
+
     // Answers the call for every outcome except Ok. True when it did (the caller stops).
     static bool AnswerFailure(const std::shared_ptr<ApiCall> &call, Outcome outcome, const std::string &error, bool withCodes = false);
 

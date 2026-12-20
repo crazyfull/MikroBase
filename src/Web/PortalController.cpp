@@ -157,7 +157,7 @@ void PortalController::ChangePassword(const std::shared_ptr<ApiCall> &call)
 {
     InputReader in(call->body);
     const std::string current = in.RequiredString("currentPassword", 1, 64);
-    const std::string fresh = in.RequiredString("newPassword", 4, 64);
+    const std::string fresh = in.RequiredString("newPassword", 4, 64);   // = UserAuthenticator::ValidNewPassword
     if (!in.Ok()) {
         call->Fail(400, in.Error());
         return;
@@ -177,12 +177,11 @@ void PortalController::ChangePassword(const std::shared_ptr<ApiCall> &call)
             call->Fail(403, "The current password is wrong");
             return;
         }
-        m_context.users.ChangePassword(ownerId, userId, fresh, [this, call, userId](RepositoryResult<int64_t> &&result) {
+        UserAuthenticator::SetPassword(m_context, *found.value, fresh, call->token, [call](RepositoryResult<int64_t> &&result) {
             if (!result.ok) {
                 ApiErrors::FromRepository(call, result.error);
                 return;
             }
-            m_context.userTokens.RemoveUser(userId, call->token);
             call->Ok();
         });
     });

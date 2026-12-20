@@ -149,7 +149,9 @@ Every member manages the VPN servers (host, port, country, TCP/TLS, SNI, binary-
 tunnels), the DNS address and the notices (Markdown, "show N times per user") of its own VPN app in the panel menu **VPN**.
 The app signs in with the username and password of an ordinary MikroBase user: `POST /api/client/v1/sync` authenticates and
 returns settings, configs and notices in one answer (with an `etag`, so an unchanged refresh costs almost nothing) and
-`POST /api/client/v1/notices/seen` counts displayed notices. The seller is found by the **host name** of the request, so
+`POST /api/client/v1/notices/seen` counts displayed notices, `POST /api/client/v1/sessions` lists the connection history (paged) and
+`POST /api/client/v1/password` changes the password. The app tells its platform / OS / app / core version in every request and the
+dashboard tab **App requests** charts the requests per version (counted in memory, saved in batches). The seller is found by the **host name** of the request, so
 two sellers can have the same username. A member can have **several domains** for the panel and the portal (table
 `owner_sites`; `mikrobase --sites` lists them): when a domain changes, the old one keeps working.
 Full contract for the app developer: [docs/VPN_APP_API.md](docs/VPN_APP_API.md).

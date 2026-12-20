@@ -94,6 +94,15 @@ void SessionRepository::ListByUser(int64_t ownerId, int64_t userId, int64_t limi
                              MapSession, std::move(callback));
 }
 
+void SessionRepository::ListByUserBefore(int64_t ownerId, int64_t userId, int64_t beforeId, int64_t limit,
+                                         RepositoryCallback<std::vector<SessionRecord>> callback)
+{
+    QueryRows<SessionRecord>(DatabaseStatement(std::string("SELECT ") + SessionColumns +
+                                               " FROM sessions WHERE owner_id = ? AND user_id = ? AND (? <= 0 OR id < ?) ORDER BY id DESC LIMIT ?",
+                                               {ownerId, userId, beforeId, beforeId, limit}),
+                             MapSession, std::move(callback));
+}
+
 void SessionRepository::ListActiveByOwner(int64_t ownerId, int64_t limit, int64_t offset,
                                           RepositoryCallback<std::vector<SessionRecord>> callback)
 {
