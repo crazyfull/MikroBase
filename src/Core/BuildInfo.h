@@ -4,8 +4,8 @@
 #include <string>
 
 #define MIKROBASE_VERSION_MAJOR 2
-#define MIKROBASE_VERSION_MINOR 1
-#define MIKROBASE_VERSION_PATCH 4
+#define MIKROBASE_VERSION_MINOR 2
+#define MIKROBASE_VERSION_PATCH 1
 
 namespace mikrobase {
 
