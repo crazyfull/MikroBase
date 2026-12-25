@@ -66,12 +66,13 @@ VpnNotice MapNotice(const DatabaseResult &r, size_t row)
 void VpnRepository::GetSettings(int64_t ownerId, RepositoryCallback<VpnSettings> callback)
 {
     QueryOne<VpnSettings>(
-        DatabaseStatement("SELECT owner_id, dns, refresh_minutes, updated_at FROM vpn_settings WHERE owner_id = ?", {ownerId}),
+        DatabaseStatement("SELECT owner_id, dns, refresh_minutes, reconnect_delay_seconds, updated_at FROM vpn_settings WHERE owner_id = ?", {ownerId}),
         [](const DatabaseResult &r, size_t row) {
             VpnSettings s;
             s.ownerId = r.At(row, "owner_id").AsInt64();
             s.dns = r.At(row, "dns").AsString();
             s.refreshMinutes = static_cast<int>(r.At(row, "refresh_minutes").AsInt64());
+            s.reconnectDelaySeconds = static_cast<int>(r.At(row, "reconnect_delay_seconds").AsInt64());
             s.updatedAt = r.At(row, "updated_at").AsInt64();
             return s;
         },
@@ -90,10 +91,11 @@ void VpnRepository::GetSettings(int64_t ownerId, RepositoryCallback<VpnSettings>
 
 void VpnRepository::SaveSettings(const VpnSettings &s, RepositoryCallback<int64_t> callback)
 {
-    ExecuteForCount(DatabaseStatement("INSERT INTO vpn_settings(owner_id, dns, refresh_minutes, updated_at) VALUES(?, ?, ?, ?) "
+    ExecuteForCount(DatabaseStatement("INSERT INTO vpn_settings(owner_id, dns, refresh_minutes, reconnect_delay_seconds, updated_at) VALUES(?, ?, ?, ?, ?) "
                                       "ON CONFLICT(owner_id) DO UPDATE SET dns = excluded.dns, refresh_minutes = excluded.refresh_minutes, "
+                                      "reconnect_delay_seconds = excluded.reconnect_delay_seconds, "
                                       "updated_at = excluded.updated_at",
-                                      {s.ownerId, s.dns, static_cast<int64_t>(s.refreshMinutes), Now()}),
+                                      {s.ownerId, s.dns, static_cast<int64_t>(s.refreshMinutes), static_cast<int64_t>(s.reconnectDelaySeconds), Now()}),
                     std::move(callback));
 }
 

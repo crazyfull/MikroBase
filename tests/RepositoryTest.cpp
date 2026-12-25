@@ -62,9 +62,9 @@ static void TestSchema(Database &db)
     std::string error;
     const bool migrated = migrator.Migrate(error);
     Check(migrated, "migrate a new database: " + error);
-    Check(migrator.CurrentVersion(error) == 10, "schema version is 10");
+    Check(migrator.CurrentVersion(error) == 11, "schema version is 11");
     Check(migrator.Migrate(error), "migrating again is harmless: " + error);
-    Check(migrator.CurrentVersion(error) == 10, "schema version is still 10");
+    Check(migrator.CurrentVersion(error) == 11, "schema version is still 11");
 
     DatabaseSeeder seeder(db);
     Check(seeder.Seed(error), "seed: " + error);
@@ -550,13 +550,13 @@ static void TestVpn(Database &db, int64_t ownerA, int64_t ownerB)
     UserRepository users(db);
 
     auto def = Await<VpnSettings>([&](auto cb) { vpn.GetSettings(ownerA, cb); });
-    Check(def.ok && def.value.dns.empty() && def.value.refreshMinutes == 30, "defaults before anything is saved");
-    VpnSettings st; st.ownerId = ownerA; st.dns = "1.1.1.1"; st.refreshMinutes = 15; st.updatedAt = 100;
+    Check(def.ok && def.value.dns.empty() && def.value.refreshMinutes == 30 && def.value.reconnectDelaySeconds == 15, "defaults before anything is saved");
+    VpnSettings st; st.ownerId = ownerA; st.dns = "1.1.1.1"; st.refreshMinutes = 15; st.reconnectDelaySeconds = 45; st.updatedAt = 100;
     Await<int64_t>([&](auto cb) { vpn.SaveSettings(st, cb); });
     st.dns = "9.9.9.9";
     Await<int64_t>([&](auto cb) { vpn.SaveSettings(st, cb); });
     auto got = Await<VpnSettings>([&](auto cb) { vpn.GetSettings(ownerA, cb); });
-    Check(got.ok && got.value.dns == "9.9.9.9" && got.value.refreshMinutes == 15, "settings are saved and replaced");
+    Check(got.ok && got.value.dns == "9.9.9.9" && got.value.refreshMinutes == 15 && got.value.reconnectDelaySeconds == 45, "settings are saved and replaced");
     Check(Await<VpnSettings>([&](auto cb) { vpn.GetSettings(ownerB, cb); }).value.dns.empty(), "settings belong to one owner");
 
     VpnConfig c;

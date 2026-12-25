@@ -11,6 +11,7 @@ JsonValue VpnJson::SettingsClient(const VpnSettings &settings)
     JsonValue json = JsonValue::MakeObject();
     json.Set("dns", settings.dns);
     json.Set("refreshIntervalSeconds", static_cast<int64_t>(settings.refreshMinutes) * 60);
+    json.Set("reconnectDelaySeconds", settings.reconnectDelaySeconds);
     return json;
 }
 
@@ -19,6 +20,7 @@ JsonValue VpnJson::SettingsPanel(const VpnSettings &settings)
     JsonValue json = JsonValue::MakeObject();
     json.Set("dns", settings.dns);
     json.Set("refreshMinutes", settings.refreshMinutes);
+    json.Set("reconnectDelaySeconds", settings.reconnectDelaySeconds);
     json.Set("updatedAt", settings.updatedAt);
     return json;
 }

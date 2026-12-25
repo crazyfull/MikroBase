@@ -18,7 +18,7 @@ const std::vector<DatabaseTable> &DatabaseTables()
                       "upload_limit", "total_limit", "rate_limit"}, true, "owner_id = ?"},
         {"users", {"id", "owner_id", "username", "password", "shared_users", "enable", "description", "phone", "email", "telegram",
                   "total_download", "total_upload", "total_uptime", "created_at"}, true, "owner_id = ?"},
-        {"vpn_settings", {"owner_id", "dns", "refresh_minutes", "updated_at"}, false, "owner_id = ?"},
+        {"vpn_settings", {"owner_id", "dns", "refresh_minutes", "reconnect_delay_seconds", "updated_at"}, false, "owner_id = ?"},
         {"vpn_configs", {"id", "owner_id", "name", "host", "port", "country", "protocols", "sni", "header", "udp_over_tcp",
                          "min_tunnels", "max_tunnels", "sort_order", "enable", "created_at", "updated_at"}, true, "owner_id = ?"},
         {"vpn_notices", {"id", "owner_id", "title", "body", "direction", "max_views", "enable", "starts_at", "ends_at",

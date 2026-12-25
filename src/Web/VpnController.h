@@ -10,7 +10,7 @@ namespace mikrobase {
 
 // The VPN page of the panel: every owner (the main owner and every member) edits its own data, which the VPN app receives.
 //   GET    /api/vpn                    {settings, configs, notices}
-//   PUT    /api/vpn/settings           {dns, refreshMinutes}
+//   PUT    /api/vpn/settings           {dns, refreshMinutes, reconnectDelaySeconds}
 //   GET    /api/vpn/configs            POST /api/vpn/configs            GET|PUT|DELETE /api/vpn/configs/:id
 //   PUT    /api/vpn/configs/order      {ids: [..]}   the order the app shows them in
 //   GET    /api/vpn/notices            POST /api/vpn/notices            GET|PUT|DELETE /api/vpn/notices/:id
