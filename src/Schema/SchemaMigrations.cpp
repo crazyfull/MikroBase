@@ -284,6 +284,11 @@ CREATE TABLE IF NOT EXISTS vpn_notice_views (
 );
 )SQL";
 
+// How long the VPN app waits before it connects again after its user was disconnected (RADIUS Disconnect-Request).
+static const char *VpnReconnectDelaySchema = R"SQL(
+ALTER TABLE vpn_settings ADD COLUMN reconnect_delay_seconds INTEGER NOT NULL DEFAULT 15;
+)SQL";
+
 const std::vector<SchemaMigration> &SchemaMigrationList()
 {
     static const std::vector<SchemaMigration> migrations = {
@@ -297,6 +302,7 @@ const std::vector<SchemaMigration> &SchemaMigrationList()
         {8, "vpn app: settings, configs, notices", VpnSchema},
         {9, "several panel / portal addresses per owner", OwnerSiteListSchema},
         {10, "history of the requests of the app API", ClientStatsSchema},
+        {11, "vpn app: wait after a disconnect", VpnReconnectDelaySchema},
     };
     return migrations;
 }

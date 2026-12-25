@@ -15,6 +15,7 @@ struct VpnSettings
     int64_t ownerId = 0;
     std::string dns;                  // IPv4 / IPv6 address of the DNS server for the tunnel, empty = the app decides
     int refreshMinutes = 30;          // how often the app asks again (a hint for the app)
+    int reconnectDelaySeconds = 15;   // the app waits this long after its user was disconnected from the server
     int64_t updatedAt = 0;
 };
 

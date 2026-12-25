@@ -45,6 +45,7 @@ bool VpnController::ReadSettings(const std::shared_ptr<ApiCall> &call, VpnSettin
     InputReader in(call->body);
     settings.dns = in.OptionalString("dns", settings.dns, 64);
     settings.refreshMinutes = static_cast<int>(in.OptionalInt("refreshMinutes", settings.refreshMinutes, 5, 1440));
+    settings.reconnectDelaySeconds = static_cast<int>(in.OptionalInt("reconnectDelaySeconds", settings.reconnectDelaySeconds, 1, 3600));
     if (!in.Ok()) {
         call->Fail(400, in.Error());
         return false;

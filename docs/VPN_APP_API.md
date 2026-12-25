@@ -122,7 +122,7 @@ Authenticates the user and returns the account state plus (when changed) setting
       "onlineSessions": 1,
       "profiles": [ { "...": "see 6.4" } ]
     },
-    "settings": { "dns": "1.1.1.1", "refreshIntervalSeconds": 1800 },
+    "settings": { "dns": "1.1.1.1", "refreshIntervalSeconds": 1800, "reconnectDelaySeconds": 15 },
     "configs": [ { "...": "see 6.2" } ],
     "notices": [ { "...": "see 6.3" } ]
   }
@@ -210,6 +210,7 @@ The user changes its own password.
 |--------------------------|--------|---------------------------------------------------------------------------------------------------------------------|
 | `dns`                    | string | IP address (IPv4 or IPv6) of the DNS server the tunnel MUST use. **Empty string = not set**: use the phone's own DNS. |
 | `refreshIntervalSeconds` | number | How often the app asks again while it runs (default 1800 = 30 min; the seller can change it, 300 … 86400).          |
+| `reconnectDelaySeconds` | number | How long the app waits before it connects again after its user was disconnected from the server (default 15; 1 … 3600). |
 
 ### 6.2 `configs[]` — the VPN servers (already ordered as the seller wants; keep this order in the UI)
 
@@ -350,7 +351,7 @@ Content-Type: application/json
 ```json
 {"ok":true,"data":{"etag":"v1-9a1c2e3d4b5f6071","serverTime":1765000000,"changed":true,
  "account":{"username":"ali","enable":true,"sharedUsers":1,"profiles":[]},
- "settings":{"dns":"1.1.1.1","refreshIntervalSeconds":1800},
+ "settings":{"dns":"1.1.1.1","refreshIntervalSeconds":1800,"reconnectDelaySeconds":15},
  "configs":[{"id":3,"name":"Berlin","host":"de1.example.com","port":443,"country":"DE","protocol":"tls",
    "sni":"cdn.example.com","header":"R0VUIC8gSFRUUC8xLjENCg0K","udpOverTcp":true,"minTunnels":2,"maxTunnels":8}],
  "notices":[{"id":12,"title":"Welcome","body":"**Hello** 👋 see [our channel](https://t.me/example)","format":"markdown",

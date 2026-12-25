@@ -45,7 +45,7 @@ export default {
     const loaded = ref(false)
     const configs = ref([])
     const notices = ref([])
-    const settings = reactive({ dns: '', refreshMinutes: 30 })
+    const settings = reactive({ dns: '', refreshMinutes: 30, reconnectDelaySeconds: 15 })
     const busy = reactive({})
 
     async function load() {
@@ -55,6 +55,7 @@ export default {
         notices.value = data.notices || []
         settings.dns = data.settings.dns || ''
         settings.refreshMinutes = data.settings.refreshMinutes || 30
+        settings.reconnectDelaySeconds = data.settings.reconnectDelaySeconds || 15
       } catch (e) {
         notify.error(errorMessage(e))
       } finally {
@@ -76,7 +77,7 @@ export default {
     }
 
     // ---------------- settings
-    const saveSettings = () => run('settings', async () => { await vpnApi.saveSettings({ dns: settings.dns.trim(), refreshMinutes: Number(settings.refreshMinutes) }); await load() }, 'The settings were saved.')
+    const saveSettings = () => run('settings', async () => { await vpnApi.saveSettings({ dns: settings.dns.trim(), refreshMinutes: Number(settings.refreshMinutes), reconnectDelaySeconds: Number(settings.reconnectDelaySeconds) }); await load() }, 'The settings were saved.')
     const appAddress = computed(() => location.origin)
 
     // ---------------- configs
@@ -247,6 +248,7 @@ export default {
           <div class="form-group"><label>Address for the app<HelpTip text="The address of the user portal of your panel works in the app too." /></label><input :value="appAddress" class="form-control" readonly /><small class="text-muted">Your customers type this address with their username and password in the app.</small></div>
           <div class="form-group"><label>DNS server<HelpTip text="Optional. An IPv4 or IPv6 address that the tunnel uses for its DNS queries. Empty: the app decides." /></label><input v-model="settings.dns" class="form-control" placeholder="e.g. 1.1.1.1" maxlength="45" /></div>
           <div class="form-group"><label>Refresh interval in minutes<HelpTip text="How often the app asks the server for changes while it is open. Between 5 and 1440." /></label><input v-model.number="settings.refreshMinutes" type="number" min="5" max="1440" class="form-control" /><small class="text-muted">Default: 30</small></div>
+          <div class="form-group"><label>Reconnect delay after a disconnect, in seconds<HelpTip text="When a user is disconnected from the server (a session is closed, or another device takes its place), the app waits this long before it connects again. Between 1 and 3600." /></label><input v-model.number="settings.reconnectDelaySeconds" type="number" min="1" max="3600" class="form-control" /><small class="text-muted">Default: 15</small></div>
         </div>
         <BaseButton type="submit" :loading="busy.settings">Save</BaseButton>
       </form>
