@@ -1,5 +1,6 @@
 #include "AccountingHandler.h"
 
+#include <arpa/inet.h>
 #include <ctime>
 #include <optional>
 
@@ -8,6 +9,19 @@
 namespace mikrobase {
 
 namespace {
+
+// Framed-IP-Address, or else Framed-IPv6-Address (RFC 6911, attribute 168, 16 bytes).
+std::string FramedIp(RadiusPacket &request)
+{
+    const std::string ipv4 = request.getAttribute(FRAMED_IP_ADDRESS).strValue;
+    if (!ipv4.empty())
+        return ipv4;
+    const AttrValue ipv6 = request.getAttribute(static_cast<RADIUSAttribute>(168));
+    char text[INET6_ADDRSTRLEN];
+    if (ipv6.strValue.size() == 16 && inet_ntop(AF_INET6, ipv6.strValue.data(), text, sizeof(text)))
+        return text;
+    return std::string();
+}
 enum AcctStatus { AcctStart = 1, AcctStop = 2, AcctInterim = 3 };
 
 int64_t Now() { return static_cast<int64_t>(std::time(nullptr)); }
@@ -76,7 +90,7 @@ void AccountingHandler::Handle(RadiusPacket &request, EZRadiusClientIdentify &fr
     report->username = request.getAttribute(USER_NAME).strValue;
     report->acctSessionId = request.getAttribute(ACCT_SESSION_ID).strValue;
     report->nasIp = from.IPAddressDescription();
-    report->framedIp = request.getAttribute(FRAMED_IP_ADDRESS).strValue;
+    report->framedIp = FramedIp(request);
     report->callingStationId = request.getAttribute(CALLING_STATION_ID).strValue;
     report->upload = Total(request, ACCT_INPUT_OCTETS, ACCT_INPUT_GIGAWORDS, report->hasCounters);
     report->download = Total(request, ACCT_OUTPUT_OCTETS, ACCT_OUTPUT_GIGAWORDS, report->hasCounters);
