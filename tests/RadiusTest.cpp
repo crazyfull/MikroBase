@@ -395,8 +395,22 @@ static void TestService()
     Check(h.Disconnect(0) == "alice/s1", "...for the oldest session");
     Check(online() == 0, "the killed session left the online list at once");
 
-    r = Acct(h, 1, "alice", "s2", 0, 0);
+    const unsigned char ipv6[16] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02};
+    r = h.Send(C_ACCOUNTING_REQUEST, kAuth, kAcct, [&](EZRadiusClient &c) {
+        c.AddAttribute(ACCT_STATUS_TYPE, static_cast<uint32_t>(1));
+        c.AddAttribute(USER_NAME, "alice");
+        c.AddAttribute(ACCT_SESSION_ID, "s2");
+        c.AddRawAttribute(static_cast<RADIUSAttribute>(168), ipv6, sizeof(ipv6));
+    });
     Check(WaitUntil([&] { return online() == 1; }), "the new session is online");
+    Check(WaitUntil([&] {
+              auto rows = Await<std::vector<SessionRecord>>([&](auto cb) { sessions.ListByUser(ownerId, aliceId, 10, cb); });
+              for (const SessionRecord &row : rows.value)
+                  if (row.acctSessionId == "s2")
+                      return row.framedIp == "2001:db8::2";
+              return false;
+          }),
+          "Framed-IPv6-Address is the address of the session");
     r = Acct(h, 2, "alice", "s1", 120, 350);
     Check(WaitUntil([&] { return remaining() == 650; }), "the Stop of the killed session still charges its last bytes");
     Check(WaitUntil([&] {
